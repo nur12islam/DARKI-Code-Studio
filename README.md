@@ -22,24 +22,27 @@ v0.2 rebuilds the entire interface on a cohesive "Obsidian" design system: activ
 
 The same UI runs in the browser without Electron. When `window.studio` is absent, a **mock bridge** (`src/lib/mockStudio.ts`) auto-installs with a small demo project, demo chat/approval flow and a simulated terminal and preview.
 
+**Live demo: https://cs.darki.online** (Cloudflare Pages).
+
 Build and deploy the web demo:
 
 ```bash
 npm run build      # outputs the static site to dist/
+npm run deploy:web # builds and deploys dist/ to Cloudflare Pages
 ```
 
 Everything is client-side: no provider keys, no filesystem access — the demo is purely that, a demo.
 
-### Deploying to Cloudflare Pages (live demo)
+### Deploying to Cloudflare Pages
 
-The web build is prepared for Cloudflare Pages at **https://cs.darki.online** — connect the repository in the Cloudflare Pages dashboard and attach the custom domain, or deploy `dist/` directly with Wrangler:
+The demo runs on the Cloudflare Pages project `darki-code-studio` with the custom domain **https://cs.darki.online**. Redeploy with:
 
 ```bash
 npm run build
-npx wrangler pages deploy dist --project-name darki-code-studio
+npx wrangler pages deploy dist --project-name darki-code-studio --branch main
 ```
 
-Pages settings to run the build for you:
+`wrangler login` is required once. To let Cloudflare build from GitHub instead, connect the repository in the Pages dashboard and use these settings:
 
 - **Framework preset**: Vite (or set manually — see below)
 - **Build command**: `npm run build`
