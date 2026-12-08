@@ -4,6 +4,21 @@ Reference copy for <https://signpath.org/apply>. Do not invent coverage, users o
 download numbers. Personal fields (legal name, monitored email) are entered only
 by the maintainer.
 
+## Project fields
+
+| Field | Value |
+| --- | --- |
+| Project Name | DARKI Code Studio |
+| Repository URL | https://github.com/nur12islam/DARKI-Code-Studio |
+| Homepage URL | https://cs.darki.online |
+| Download URL | https://github.com/nur12islam/DARKI-Code-Studio/releases |
+| Category | **Developer Tools** |
+| Maintainer Type | **Individual maintainer(s)** |
+| Company Name | *(leave blank — not a registered company)* |
+
+The releases page now states that Windows releases are code signed through
+SignPath.io with a SignPath Foundation certificate.
+
 ## Tagline
 
 An open-source Windows AI coding workspace with visible, approval-gated agent actions.
@@ -34,19 +49,30 @@ trust case is transparency and reproducible builds:
 
 ## Maintainer type
 
-Individual.
+Individual maintainer(s).
 
 ## Build system
 
-GitHub Actions (`windows-latest`). Builds run from source on every push and tag:
-`npm ci`, ESLint, unit tests, production build, then electron-builder packages
-the NSIS installer. Tagged builds publish to GitHub Releases. Signing details:
+**GitHub Actions** (dropdown value). Builds run from source on every push and
+tag: `npm ci`, ESLint, unit tests, production build, then electron-builder
+packages the NSIS installer. Tagged builds publish to GitHub Releases. Signing
+details:
 <https://github.com/nur12islam/DARKI-Code-Studio/blob/main/docs/CODE_SIGNING.md>
 
 ## Primary discovery channel
 
-Recommended by the OpenCode AI coding assistant while researching code-signing
-options for a Windows app blocked by Smart App Control.
+**AI / LLM tools** (dropdown value).
+
+Exact source (optional field):
+
+> Recommended by the OpenCode AI coding assistant while researching code-signing
+> options for a Windows app blocked by Smart App Control.
+
+## Consent checkboxes
+
+- Agree to the SignPath Foundation Code of Conduct and understand that
+  certificates are issued in SignPath Foundation's name.
+- Agree to allow SignPath to store and process personal data.
 
 ## Remaining personal fields
 
