@@ -267,7 +267,14 @@ export function installMockStudio() {
 
   const api: StudioBridge = {
     async appInfo() {
-      return { version: '0.2.0-demo', name: 'DARKI Code Studio', platform: 'win32', electron: '33', node: '20' };
+      return {
+        version: '0.2.1-demo',
+        name: 'DARKI Code Studio',
+        publisher: 'DARKI (N.I)',
+        platform: 'win32',
+        electron: '33',
+        node: '20'
+      };
     },
     async openExternal() {},
     async showItemInFolder() {},

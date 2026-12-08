@@ -336,6 +336,7 @@ async function registerIpc() {
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
     name: app.getName(),
+    publisher: 'DARKI (N.I)',
     platform: process.platform,
     electron: process.versions.electron,
     node: process.versions.node

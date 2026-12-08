@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  # SignPath's GitHub connector reads the uploaded artifacts from this run.
+  actions: read
 
 jobs:
   build:
@@ -33,6 +35,115 @@ jobs:
         run: npm run build
       - name: Package Windows installer
         run: npm run dist
+
+      # ---------------------------------------------------------------------
+      # Optional SignPath Foundation signing. Runs only after the repository
+      # variables from docs/CODE_SIGNING.md are configured. Two passes:
+      #   1. sign the app executable
+      #   2. rebuild the installer around it and sign the installer
+      # A signed installer containing an unsigned app exe is still blocked by
+      # Smart App Control, so the order matters.
+      # ---------------------------------------------------------------------
+      - name: Stage app executable for signing
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'darki-sign/app'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item 'release/win-unpacked/DARKI Code Studio.exe' (Join-Path $stage 'DARKI Code Studio.exe') -Force
+
+      - name: Upload app executable to SignPath
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        id: signpath-app-upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: darki-app-unsigned
+          path: ${{ runner.temp }}/darki-sign/app
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign app executable (SignPath Foundation)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        id: signpath-app
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_APP_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.signpath-app-upload.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: ${{ runner.temp }}/darki-sign/app-signed
+
+      - name: Install signed app executable
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'darki-sign/app-signed') -Recurse -Filter '*.exe' | Select-Object -First 1
+          if (-not $signed) { throw 'SignPath did not return a signed app executable.' }
+          Copy-Item $signed.FullName 'release/win-unpacked/DARKI Code Studio.exe' -Force
+          $sig = Get-AuthenticodeSignature 'release/win-unpacked/DARKI Code Studio.exe'
+          Write-Host "App signature: $($sig.Status) - $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "App executable signature is $($sig.Status)." }
+
+      - name: Rebuild installer around signed executable
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        shell: pwsh
+        run: |
+          $packaged = Join-Path $env:RUNNER_TEMP 'darki-sign/win-unpacked'
+          if (Test-Path $packaged) { Remove-Item $packaged -Recurse -Force }
+          Copy-Item 'release/win-unpacked' $packaged -Recurse
+          npx electron-builder --prepackaged $packaged --win nsis --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage installer for signing
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'darki-sign/installer'
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Get-ChildItem -Path 'release/*.exe' | Copy-Item -Destination $stage -Force
+          Get-ChildItem $stage
+
+      - name: Upload installer to SignPath
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        id: signpath-installer-upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: darki-installer-unsigned
+          path: ${{ runner.temp }}/darki-sign/installer
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign installer (SignPath Foundation)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        id: signpath-installer
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.signpath-installer-upload.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: ${{ runner.temp }}/darki-sign/installer-signed
+
+      - name: Install signed installer
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'darki-sign/installer-signed') -Recurse -Filter '*.exe' | Select-Object -First 1
+          if (-not $signed) { throw 'SignPath did not return a signed installer.' }
+          Remove-Item -Path 'release/*.exe' -Force
+          Copy-Item $signed.FullName (Join-Path 'release' $signed.Name) -Force
+          $sig = Get-AuthenticodeSignature (Join-Path 'release' $signed.Name)
+          Write-Host "Installer signature: $($sig.Status) - $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "Installer signature is $($sig.Status)." }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

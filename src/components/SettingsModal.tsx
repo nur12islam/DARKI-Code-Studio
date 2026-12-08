@@ -927,8 +927,11 @@ export function SettingsModal({ onClose, appInfo, onRefreshModels, initialSectio
                       A focused desktop workspace where an agent can inspect real files, propose diffs, run verified
                       checks and publish to GitHub.
                     </p>
+                    <p className="about-publisher">
+                      Published by <strong>{appInfo?.publisher || 'DARKI (N.I)'}</strong>
+                    </p>
                   </div>
-                  <span className="tag rec">v{appInfo?.version || '0.2.0'}</span>
+                  <span className="tag rec">v{appInfo?.version || '0.2.1'}</span>
                 </section>
 
                 <section className="settings-card">

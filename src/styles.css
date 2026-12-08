@@ -6925,6 +6925,16 @@ input[type='checkbox'] {
   line-height: 1.55;
 }
 
+.about-hero .about-publisher {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.about-hero .about-publisher strong {
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
 .about-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

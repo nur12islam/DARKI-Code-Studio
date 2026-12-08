@@ -108,6 +108,7 @@ export type DevServerStatus = {
 export type AppInfo = {
   version: string;
   name: string;
+  publisher: string;
   platform: string;
   electron: string;
   node: string;

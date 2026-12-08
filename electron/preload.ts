@@ -117,6 +117,7 @@ const api = {
   appInfo: () => ipcRenderer.invoke('app:info') as Promise<{
     version: string;
     name: string;
+    publisher: string;
     platform: string;
     electron: string;
     node: string;

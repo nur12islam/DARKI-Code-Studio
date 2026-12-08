@@ -1,6 +1,6 @@
 # DARKI Code Studio
 
-A Windows-first desktop AI coding workspace built with Electron, React, TypeScript, Vite, Monaco Editor, Zustand, simple-git and Google Gemini (`gemini-3.8-flash` by default, with optional OpenRouter).
+A Windows-first desktop AI coding workspace built with Electron, React, TypeScript, Vite, Monaco Editor, Zustand, simple-git and Google Gemini (`gemini-3.8-flash` by default, with optional OpenRouter). Published by **DARKI (N.I)**.
 
 v0.2 rebuilds the entire interface on a cohesive "Obsidian" design system: activity bar, workspace explorer, command palette, agent chat with approval cards, source control, GitHub panel, Monaco editor, terminal and a live preview — all wired to a single zustand store. The architecture notes live in [`docs/REDESIGN.md`](docs/REDESIGN.md).
 
@@ -77,7 +77,19 @@ npm run dist       # electron-builder NSIS target -> release/
 
 The NSIS installer is written to `release/` (assisted installer, lets you choose the install directory).
 
-Pushing a `v*` tag (for example `git tag v0.2.0 && git push origin v0.2.0`) runs the `Windows build` workflow, which lints, tests, builds, packages the NSIS installer and publishes it to a GitHub Release.
+Pushing a `v*` tag (for example `git tag v0.2.1 && git push origin v0.2.1`) runs the `Windows build` workflow, which lints, tests, builds, packages the NSIS installer and publishes it to a GitHub Release.
+
+### Code signing
+
+Release installers are signed through [SignPath.io](https://signpath.io) with a certificate from the [SignPath Foundation](https://signpath.org). The workflow signs the app executable first, rebuilds the installer around it, then signs the installer — a signed installer containing an unsigned executable would still be blocked.
+
+Windows shows **SignPath Foundation** as the Authenticode publisher because the Foundation owns the free open-source certificate. The app itself is published by **DARKI (N.I)**, which is used in the installer metadata, copyright and About screen.
+
+Signing activates automatically on the next `v*` tag once the repository variables listed in [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) are configured; until then, releases are unsigned.
+
+### Smart App Control
+
+Windows 11 Smart App Control in enforcement mode blocks unsigned installers and executables, and has no per-app allow list. Use a signed release, or run the web demo. See [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) for verification commands and details.
 
 ## Build the web version
 
