@@ -32,7 +32,7 @@ Everything is client-side: no provider keys, no filesystem access — the demo i
 
 ### Deploying to Cloudflare Pages (live demo)
 
-The web build is deployed on Cloudflare Pages at **https://cs.darki.online** — connect the repository in the Cloudflare Pages dashboard, or deploy `dist/` directly with Wrangler:
+The web build is prepared for Cloudflare Pages at **https://cs.darki.online** — connect the repository in the Cloudflare Pages dashboard and attach the custom domain, or deploy `dist/` directly with Wrangler:
 
 ```bash
 npm run build
@@ -76,6 +76,8 @@ npm run dist       # electron-builder NSIS target -> release/
 ```
 
 The NSIS installer is written to `release/` (assisted installer, lets you choose the install directory).
+
+Pushing a `v*` tag (for example `git tag v0.2.0 && git push origin v0.2.0`) runs the `Windows build` workflow, which lints, tests, builds, packages the NSIS installer and publishes it to a GitHub Release.
 
 ## Build the web version
 
