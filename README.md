@@ -4,6 +4,10 @@ A Windows-first desktop AI coding workspace built with Electron, React, TypeScri
 
 v0.2 rebuilds the entire interface on a cohesive "Obsidian" design system: activity bar, workspace explorer, command palette, agent chat with approval cards, source control, GitHub panel, Monaco editor, terminal and a live preview — all wired to a single zustand store. The architecture notes live in [`docs/REDESIGN.md`](docs/REDESIGN.md).
 
+![DARKI Code Studio](docs/screenshots/demo.png)
+
+**Try it in the browser:** https://cs.darki.online
+
 ## What ships in v0.2
 
 - **Desktop shell** — secure Electron window: context isolation, no renderer Node, typed preload IPC bridge (`window.studio`).
