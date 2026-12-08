@@ -4,19 +4,21 @@ import {
   assertSafePath,
   createProjectItem,
   deleteProjectItem,
+  isProtectedRepoPath,
   isSensitiveFile,
   readProjectFile,
   readProjectFileForAgent,
   renameProjectItem,
   runCommand,
+  scrubSecrets,
   searchFiles,
   walk,
   writeProjectFile
 } from './security';
-import { getSetting } from './settings';
+import { getAllSecrets, getSetting } from './settings';
 import { gitCommit, gitPush, gitSummary } from './git';
 import { startStaticServer } from './preview';
-import { streamChat, type ChatMessage, type ChatToolCall, type Usage } from './providers';
+import { streamChat, type ChatMessage, type Usage } from './providers';
 
 export type ApprovalKind = 'write' | 'delete' | 'command' | 'git' | 'network';
 
@@ -234,6 +236,9 @@ export async function undoLastAiChange(root: string) {
   if (index < 0) throw new Error('There is no AI file edit to undo for this project.');
   const realIndex = undoStack.length - 1 - index;
   const entry = undoStack[realIndex];
+  if (isProtectedRepoPath(entry.path)) {
+    throw new Error('Modifying .git/ or .github/ paths is blocked.');
+  }
   const target = await assertSafePath(root, entry.path);
   if (entry.after === null && entry.before !== null) {
     await writeProjectFile(root, entry.path, entry.before);
@@ -260,6 +265,16 @@ function approvalMode() {
 function assertWritable() {
   if (approvalMode() === 'readonly') {
     throw new Error('The agent is in read-only mode. The user must change the approval mode in Settings before files can be changed.');
+  }
+}
+
+function assertAgentWritablePath(relative: string) {
+  if (!relative.trim()) throw new Error('A file path is required.');
+  if (isProtectedRepoPath(relative)) {
+    throw new Error('Modifying .git/ or .github/ files via agent tools is blocked (' + relative + ').');
+  }
+  if (isSensitiveFile(relative)) {
+    throw new Error('Writing secret or credential files is blocked (' + relative + ').');
   }
 }
 
@@ -300,10 +315,9 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
     assertWritable();
     const relative = String(args.path || '');
     const content = String(args.content ?? '');
-    if (!relative.trim()) throw new Error('A file path is required.');
-    if (isSensitiveFile(relative)) throw new Error('Writing secret or credential files is blocked (' + relative + ').');
+    assertAgentWritablePath(relative);
     if (content.length > 2_000_000) throw new Error('File content exceeds the 2 MB limit.');
-    let before: string | null = null;
+    let before: string | null;
     try {
       before = await readProjectFile(root, relative);
     } catch {
@@ -327,7 +341,7 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
   if (name === 'edit_file') {
     assertWritable();
     const relative = String(args.path || '');
-    if (isSensitiveFile(relative)) throw new Error('Editing secret or credential files is blocked (' + relative + ').');
+    assertAgentWritablePath(relative);
     const find = String(args.find ?? '');
     const replace = String(args.replace ?? '');
     if (!find) throw new Error('The find text is required.');
@@ -354,7 +368,7 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
   if (name === 'delete_file') {
     assertWritable();
     const relative = String(args.path || '');
-    if (isSensitiveFile(relative)) throw new Error('Deleting secret or credential files is blocked.');
+    assertAgentWritablePath(relative);
     const before = await readProjectFile(root, relative).catch(() => null);
     const approved = await requestApproval({
       title: 'Delete ' + relative + '?',
@@ -376,6 +390,8 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
     assertWritable();
     const from = String(args.from || '');
     const to = String(args.to || '');
+    assertAgentWritablePath(from);
+    assertAgentWritablePath(to);
     const approved = await requestApproval({
       title: 'Move project item?',
       detail: from + ' → ' + to,
@@ -389,6 +405,7 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
   if (name === 'create_directory') {
     assertWritable();
     const relative = String(args.path || '');
+    assertAgentWritablePath(relative);
     const approved = await requestApproval({
       title: 'Create folder ' + relative + '?',
       detail: relative,
@@ -413,7 +430,11 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
     if (!approved) return { text: 'DENIED by user.', status: 'denied' };
     const result = await runCommand(root, command, undefined, 180_000).promise;
     return {
-      text: JSON.stringify({ exitCode: result.code, timedOut: result.timedOut, output: result.output.slice(-40_000) }),
+      text: JSON.stringify({
+        exitCode: result.code,
+        timedOut: result.timedOut,
+        output: scrubSecrets(result.output.slice(-40_000), getAllSecrets())
+      }),
       status: result.code === 0 ? 'ok' : 'error'
     };
   }
@@ -533,7 +554,7 @@ export async function runAgent(
         if (signal.aborted) throw new Error('Request cancelled.');
         const id = toolCall.id;
         const name = toolCall.function.name;
-        let args: Record<string, unknown> = {};
+        let args: Record<string, unknown>;
         try {
           args = JSON.parse(toolCall.function.arguments || '{}') as Record<string, unknown>;
         } catch {
@@ -548,23 +569,24 @@ export async function runAgent(
           toolResult = await executeTool(request.root, name, args);
         } catch (error) {
           toolResult = {
-            text: 'Tool error: ' + (error instanceof Error ? error.message : String(error)),
+            text: 'Tool error: ' + scrubSecrets(error instanceof Error ? error.message : String(error), getAllSecrets()),
             status: 'error'
           };
         }
+        const scrubbedText = scrubSecrets(toolResult.text, getAllSecrets());
         emit({
           type: 'tool_end',
           id,
           name,
           status: toolResult.status,
-          summary: toolResult.text.slice(0, 500),
+          summary: scrubbedText.slice(0, 500),
           durationMs: Date.now() - started
         });
         messages.push({
           role: 'tool',
           tool_call_id: toolCall.id,
           name,
-          content: truncate(toolResult.text, 40_000)
+          content: truncate(scrubbedText, 40_000)
         });
       }
       continue;

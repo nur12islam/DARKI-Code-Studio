@@ -82,7 +82,7 @@ export default function App() {
     }
     state.patch({ gitLoading: true });
     try {
-      const summary = await window.studio.gitSummary(state.root);
+      const summary = await window.studio.gitSummary();
       useStudio.getState().patch({ git: summary, gitLoading: false });
     } catch (error) {
       useStudio.getState().patch({ git: null, gitLoading: false });
@@ -106,7 +106,7 @@ export default function App() {
     if (!state.root) return;
     state.patch({ filesLoading: true });
     try {
-      const files = await window.studio.listFiles(state.root);
+      const files = await window.studio.listFiles();
       useStudio.getState().setFiles(files);
     } catch (error) {
       useStudio.getState().showToast({ kind: 'error', title: 'Could not read project files', message: String(error) });
@@ -134,6 +134,7 @@ export default function App() {
     try {
       const list = await window.studio.models(provider);
       useStudio.getState().patch({ models: list, modelsLoading: false, modelsError: null });
+      if (provider === 'gemini') void refreshSettings();
     } catch (error) {
       useStudio.getState().patch({
         models: [],
@@ -141,7 +142,7 @@ export default function App() {
         modelsError: error instanceof Error ? error.message : String(error)
       });
     }
-  }, []);
+  }, [refreshSettings]);
 
   const openWorkspace = useCallback(
     async (nextRoot: string) => {
@@ -157,7 +158,7 @@ export default function App() {
       });
 
       try {
-        const files = await window.studio.listFiles(nextRoot);
+        const files = await window.studio.listFiles();
         useStudio.getState().setFiles(files);
       } catch (error) {
         useStudio.getState().showToast({
@@ -218,7 +219,7 @@ export default function App() {
       return;
     }
     try {
-      const content = await window.studio.readFile(state.root, path);
+      const content = await window.studio.readFile(path);
       useStudio.getState().openTab(path, content);
     } catch (error) {
       useStudio.getState().showToast({ kind: 'error', title: 'Could not open file', message: String(error) });
@@ -243,7 +244,7 @@ export default function App() {
       const tab = state.tabs.find(item => item.path === target);
       if (!tab) return;
       try {
-        await window.studio.writeFile(state.root, target, tab.content);
+        await window.studio.writeFile(target, tab.content);
         useStudio.getState().markTabSaved(target, tab.content);
         useStudio.getState().log('Saved ' + target, 'success');
         void refreshGit();
@@ -259,7 +260,7 @@ export default function App() {
       const state = useStudio.getState();
       if (!state.root) return false;
       const attempt = async (overwrite: boolean) => {
-        await window.studio.createItem(state.root!, path, type, undefined, overwrite);
+        await window.studio.createItem(path, type, undefined, overwrite);
       };
       try {
         try {
@@ -309,7 +310,7 @@ export default function App() {
       });
       if (!next || next === path) return;
       try {
-        await window.studio.renameItem(state.root, path, next);
+        await window.studio.renameItem(path, next);
         const current = useStudio.getState();
         const tabs = current.tabs.map(tab => {
           if (tab.path === path) return { ...tab, path: next };
@@ -346,7 +347,7 @@ export default function App() {
       });
       if (!ok) return;
       try {
-        await window.studio.deleteItem(state.root, path);
+        await window.studio.deleteItem(path);
         const current = useStudio.getState();
         affected.forEach(tab => current.closeTab(tab.path));
         await refreshFiles();
@@ -363,7 +364,7 @@ export default function App() {
     const state = useStudio.getState();
     if (!state.root) return;
     try {
-      const text = await window.studio.gitDiff(state.root, file);
+      const text = await window.studio.gitDiff(file);
       setDiff({
         title: file ? 'Diff · ' + file : 'Working tree diff',
         diff: text,
@@ -378,7 +379,7 @@ export default function App() {
     const state = useStudio.getState();
     if (!state.root) return;
     try {
-      const message = await window.studio.undoLast(state.root);
+      const message = await window.studio.undoLast();
       useStudio.getState().showToast({ kind: 'success', title: 'AI edit reverted', message });
       await refreshFiles();
       void refreshGit();
@@ -388,7 +389,7 @@ export default function App() {
           .filter(tab => !isDirty(tab))
           .map(async tab => {
             try {
-              const content = await window.studio.readFile(state.root!, tab.path);
+              const content = await window.studio.readFile(tab.path);
               useStudio.getState().markTabSaved(tab.path, content);
             } catch {
               // The file may have been removed by the undo.
@@ -404,7 +405,7 @@ export default function App() {
     const state = useStudio.getState();
     if (!state.root) return;
     try {
-      const message = await window.studio.gitPush(state.root);
+      const message = await window.studio.gitPush();
       useStudio.getState().showToast({ kind: 'success', title: 'Pushed', message });
       void refreshGit();
     } catch (error) {
@@ -446,7 +447,10 @@ export default function App() {
         if (snapshot.lastProjectRoot) {
           try {
             const valid = await window.studio.validateProject(snapshot.lastProjectRoot);
-            if (valid && !cancelled) await openWorkspace(snapshot.lastProjectRoot);
+            if (valid && !cancelled) {
+              const folder = await window.studio.openRecent(snapshot.lastProjectRoot);
+              if (!cancelled) await openWorkspace(folder);
+            }
           } catch {
             // Stay on the welcome screen when the previous folder disappeared.
           }
@@ -834,7 +838,7 @@ export default function App() {
             if (!ok) return false;
           }
           try {
-            await window.studio.writeFile(state.root, path, code);
+            await window.studio.writeFile(path, code);
             await refreshFiles();
             await openFile(path);
             const opened = useStudio.getState().tabs.find(tab => tab.path === path);

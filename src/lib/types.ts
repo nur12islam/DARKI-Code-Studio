@@ -24,6 +24,7 @@ export type PublicSettings = {
   editorWordWrap: boolean;
   temperature: number;
   recentProjects: string[];
+  trustedWorkspaces: string[];
   lastProjectRoot: string | null;
   githubLogin: string | null;
   hasGeminiKey: boolean;
@@ -46,7 +47,6 @@ export type ProviderTestResult = {
 };
 export type ChatMessagePayload = { role: 'system' | 'user' | 'assistant'; content: string };
 export type ChatRequest = {
-  root: string;
   requestId: string;
   provider: Provider;
   model: string;
@@ -135,42 +135,42 @@ export type StudioBridge = {
   openFolder(): Promise<string | null>;
   openRecent(root: string): Promise<string>;
   validateProject(root: string): Promise<boolean>;
+  trustWorkspace(): Promise<PublicSettings>;
+  untrustWorkspace(): Promise<PublicSettings>;
   chooseProjectParent(): Promise<string | null>;
   createProject(parent: string, name: string, template?: 'react' | 'static' | 'node' | 'blank'): Promise<string>;
   cloneProject(url: string): Promise<string | null>;
 
-  listFiles(root: string): Promise<TreeEntry[]>;
-  readFile(root: string, relativePath: string): Promise<string>;
-  writeFile(root: string, relativePath: string, content: string): Promise<void>;
+  listFiles(): Promise<TreeEntry[]>;
+  readFile(relativePath: string): Promise<string>;
+  writeFile(relativePath: string, content: string): Promise<void>;
   createItem(
-    root: string,
     relativePath: string,
     type: 'file' | 'directory',
     content?: string,
     overwrite?: boolean
   ): Promise<void>;
-  deleteItem(root: string, relativePath: string): Promise<void>;
-  renameItem(root: string, from: string, to: string): Promise<void>;
-  searchFiles(root: string, query: string, limit?: number): Promise<SearchMatch[]>;
-  undoLast(root: string): Promise<string>;
+  deleteItem(relativePath: string): Promise<void>;
+  renameItem(from: string, to: string): Promise<void>;
+  searchFiles(query: string, limit?: number): Promise<SearchMatch[]>;
+  undoLast(): Promise<string>;
 
-  gitSummary(root: string): Promise<GitSummary>;
-  gitDiff(root: string, file?: string): Promise<string>;
+  gitSummary(): Promise<GitSummary>;
+  gitDiff(file?: string): Promise<string>;
   gitCommit(
-    root: string,
     message: string
   ): Promise<{ commit: string; summary: string; branch: string; message: string }>;
-  gitPush(root: string): Promise<string>;
-  gitPull(root: string): Promise<string>;
-  gitBranches(root: string): Promise<{ current: string; local: string[]; remote: string[] }>;
-  gitCheckout(root: string, branch: string): Promise<string>;
-  gitCreateBranch(root: string, branch: string): Promise<string>;
-  gitInit(root: string): Promise<string>;
+  gitPush(): Promise<string>;
+  gitPull(): Promise<string>;
+  gitBranches(): Promise<{ current: string; local: string[]; remote: string[] }>;
+  gitCheckout(branch: string): Promise<string>;
+  gitCreateBranch(branch: string): Promise<string>;
+  gitInit(): Promise<string>;
 
   githubVerify(): Promise<GithubUser>;
   githubRepos(): Promise<GithubRepo[]>;
   githubCreate(input: {
-    root?: string | null;
+    includeProject?: boolean;
     name: string;
     description?: string;
     private?: boolean;
@@ -188,16 +188,15 @@ export type StudioBridge = {
     repo: string
   ): Promise<Array<{ number: number; title: string; state: string; html_url: string; user?: { login?: string } }>>;
 
-  startStaticPreview(root: string): Promise<string>;
+  startStaticPreview(): Promise<string>;
   stopStaticPreview(): Promise<void>;
   previewStatus(): Promise<{ url: string | null; root: string | null }>;
-  startDevServer(root: string): Promise<{ url: string; command: string }>;
+  startDevServer(): Promise<{ url: string; command: string }>;
   stopDevServer(): Promise<boolean>;
   devStatus(): Promise<DevServerStatus>;
   onDevOutput(callback: (payload: { chunk: string }) => void): () => void;
 
   runCommand(
-    root: string,
     command: string,
     requestId: string
   ): Promise<{ code: number | null; output: string; timedOut: boolean }>;

@@ -168,6 +168,7 @@ export function installMockStudio() {
     editorWordWrap: true,
     temperature: 0.2,
     recentProjects: ['C:\\Users\\you\\Projects\\aurora-studio', 'C:\\Users\\you\\Projects\\northwind-app'],
+    trustedWorkspaces: ['C:\\Users\\you\\Projects\\aurora-studio'],
     lastProjectRoot: ROOT,
     githubLogin: null,
     hasGeminiKey: false,
@@ -426,6 +427,16 @@ export default function App() {
     async validateProject() {
       return true;
     },
+    async trustWorkspace() {
+      if (!settings.trustedWorkspaces.includes(ROOT)) {
+        settings = { ...settings, trustedWorkspaces: [ROOT, ...settings.trustedWorkspaces] };
+      }
+      return { ...settings };
+    },
+    async untrustWorkspace() {
+      settings = { ...settings, trustedWorkspaces: settings.trustedWorkspaces.filter(item => item !== ROOT) };
+      return { ...settings };
+    },
     async chooseProjectParent() {
       return 'C:\\Users\\you\\Projects';
     },
@@ -440,15 +451,15 @@ export default function App() {
       await wait(80);
       return listFiles();
     },
-    async readFile(_root, relativePath) {
+    async readFile(relativePath) {
       await wait(40);
       if (!(relativePath in files)) throw new Error('File not found: ' + relativePath);
       return files[relativePath];
     },
-    async writeFile(_root, relativePath, content) {
+    async writeFile(relativePath, content) {
       files[relativePath] = content;
     },
-    async createItem(_root, relativePath, type, content, overwrite) {
+    async createItem(relativePath, type, content, overwrite) {
       const exists = relativePath in files || Object.keys(files).some(key => key.startsWith(relativePath + '/'));
       if (exists && !overwrite) throw new Error('A file already exists at ' + relativePath + '.');
       if (type === 'directory') {
@@ -457,14 +468,14 @@ export default function App() {
         files[relativePath] = content || '';
       }
     },
-    async deleteItem(_root, relativePath) {
+    async deleteItem(relativePath) {
       delete files[relativePath];
     },
-    async renameItem(_root, from, to) {
+    async renameItem(from, to) {
       files[to] = files[from] || '';
       delete files[from];
     },
-    async searchFiles(_root, query): Promise<SearchMatch[]> {
+    async searchFiles(query): Promise<SearchMatch[]> {
       const matches: SearchMatch[] = [];
       for (const [file, content] of Object.entries(files)) {
         content.split('\n').forEach((line, index) => {
@@ -497,7 +508,7 @@ export default function App() {
     async gitDiff() {
       return `diff --git a/src/App.tsx b/src/App.tsx\nindex 12ab34c..56de78f 100644\n--- a/src/App.tsx\n+++ b/src/App.tsx\n@@ -1,12 +1,12 @@\n import { Hero } from './components/Hero';\n import { ProjectGrid } from './components/ProjectGrid';\n \n export default function App() {\n   return (\n     <main className="shell">\n-      <Hero />\n+      <Hero headline="Calm products for noisy worlds." />\n       <ProjectGrid />\n     </main>\n   );\n }`;
     },
-    async gitCommit(_root, message) {
+    async gitCommit(message) {
       gitFiles = [];
       return { commit: 'a1b2c3d', summary: '2 files changed', branch, message };
     },
@@ -510,11 +521,11 @@ export default function App() {
     async gitBranches() {
       return { current: branch, local: ['main', 'design-pass'], remote: ['origin/main', 'origin/design-pass'] };
     },
-    async gitCheckout(_root, next) {
+    async gitCheckout(next) {
       branch = next;
       return 'Switched to ' + next;
     },
-    async gitCreateBranch(_root, next) {
+    async gitCreateBranch(next) {
       branch = next;
       return 'Created ' + next;
     },
@@ -574,7 +585,7 @@ export default function App() {
       };
     },
 
-    async runCommand(_root, command, requestId) {
+    async runCommand(command, requestId) {
       emitAgent(requestId, { type: 'notice', message: 'Demo command: ' + command });
       const output = `> demo@0.1.0 ${command}\n\n  VITE v6.0.5  ready in 312 ms\n\n  ➜  Local:   http://127.0.0.1:5173/\n`;
       for (const char of output) {

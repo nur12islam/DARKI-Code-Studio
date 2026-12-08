@@ -55,7 +55,7 @@ export function SourceControlPanel({ onRefresh, onOpenFile, onShowDiff, onOpenGi
       return;
     }
     void window.studio
-      .gitBranches(root)
+      .gitBranches()
       .then(setBranches)
       .catch(() => setBranches(null));
   }, [root, git?.branch]);
@@ -82,9 +82,9 @@ export function SourceControlPanel({ onRefresh, onOpenFile, onShowDiff, onOpenGi
     void run(
       push ? 'commit-push' : 'commit',
       async () => {
-        const result = await window.studio.gitCommit(root, message.trim());
+        const result = await window.studio.gitCommit(message.trim());
         setMessage('');
-        if (push) return (await window.studio.gitPush(root)) + ' ' + result.summary;
+        if (push) return (await window.studio.gitPush()) + ' ' + result.summary;
         return `${result.summary} · ${result.commit.slice(0, 7)}`;
       },
       push ? 'Committed & pushed' : 'Commit created'
@@ -96,7 +96,7 @@ export function SourceControlPanel({ onRefresh, onOpenFile, onShowDiff, onOpenGi
       'init',
       async () => {
         if (!root) return;
-        return window.studio.gitInit(root);
+        return window.studio.gitInit();
       },
       'Git initialized'
     );
@@ -111,7 +111,7 @@ export function SourceControlPanel({ onRefresh, onOpenFile, onShowDiff, onOpenGi
       confirmLabel: 'Create branch'
     });
     if (!name) return;
-    await run('branch', () => window.studio.gitCreateBranch(root, name), 'Branch created');
+    await run('branch', () => window.studio.gitCreateBranch(name), 'Branch created');
   };
 
   const switchBranch = async (branch: string) => {
@@ -126,7 +126,7 @@ export function SourceControlPanel({ onRefresh, onOpenFile, onShowDiff, onOpenGi
       });
       if (!ok) return;
     }
-    await run('switch', () => window.studio.gitCheckout(root, branch), 'Branch switched');
+    await run('switch', () => window.studio.gitCheckout(branch), 'Branch switched');
   };
 
   if (!root) {
@@ -273,10 +273,10 @@ export function SourceControlPanel({ onRefresh, onOpenFile, onShowDiff, onOpenGi
         <span className="eyebrow">CHANGES</span>
         <span>{changes.length}</span>
         <div className="changes-actions">
-          <button type="button" className="icon-btn tiny" title="Pull" onClick={() => void run('pull', () => window.studio.gitPull(root), 'Pulled')}>
+          <button type="button" className="icon-btn tiny" title="Pull" onClick={() => void run('pull', () => window.studio.gitPull(), 'Pulled')}>
             {busy === 'pull' ? <Loader2 size={12} className="spin" /> : <ArrowDownToLine size={13} />}
           </button>
-          <button type="button" className="icon-btn tiny" title="Push" onClick={() => void run('push', () => window.studio.gitPush(root), 'Pushed')}>
+          <button type="button" className="icon-btn tiny" title="Push" onClick={() => void run('push', () => window.studio.gitPush(), 'Pushed')}>
             {busy === 'push' ? <Loader2 size={12} className="spin" /> : <ArrowUpFromLine size={13} />}
           </button>
         </div>
@@ -299,7 +299,7 @@ export function SourceControlPanel({ onRefresh, onOpenFile, onShowDiff, onOpenGi
           <div className="side-empty compact">
             <CircleDot size={18} />
             <p>Working tree clean.</p>
-            <button type="button" className="btn ghost tiny" onClick={() => void run('pull', () => window.studio.gitPull(root), 'Pulled')}>
+            <button type="button" className="btn ghost tiny" onClick={() => void run('pull', () => window.studio.gitPull(), 'Pulled')}>
               Pull latest
             </button>
           </div>
@@ -307,10 +307,10 @@ export function SourceControlPanel({ onRefresh, onOpenFile, onShowDiff, onOpenGi
       </div>
 
       <div className="git-foot">
-        <button type="button" className="btn ghost tiny" onClick={() => void run('pull', () => window.studio.gitPull(root), 'Pulled')}>
+        <button type="button" className="btn ghost tiny" onClick={() => void run('pull', () => window.studio.gitPull(), 'Pulled')}>
           <ArrowDownToLine size={12} /> Pull
         </button>
-        <button type="button" className="btn ghost tiny" onClick={() => void run('push', () => window.studio.gitPush(root), 'Pushed')}>
+        <button type="button" className="btn ghost tiny" onClick={() => void run('push', () => window.studio.gitPush(), 'Pushed')}>
           <ArrowUpFromLine size={12} /> Push
         </button>
         <button type="button" className="btn ghost tiny" onClick={() => onShowDiff()}>

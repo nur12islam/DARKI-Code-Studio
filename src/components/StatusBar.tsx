@@ -21,6 +21,7 @@ export function StatusBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const activePath = useStudio(state => state.activePath);
   const cursor = useStudio(state => state.editorCursor);
   const settings = useStudio(state => state.settings);
+  const setSettings = useStudio(state => state.setSettings);
   const busy = useStudio(state => state.busy);
   const currentStep = useStudio(state => state.currentStep);
   const approvals = useStudio(state => state.approvals);
@@ -33,6 +34,17 @@ export function StatusBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const encrypted = settings?.encryptionAvailable ?? false;
   const hasKey =
     settings?.modelProvider === 'openrouter' ? settings?.hasOpenRouterKey : settings?.hasGeminiKey;
+  const trusted = Boolean(
+    root &&
+      settings?.trustedWorkspaces?.some(
+        item => item.replace(/\\/g, '/').toLowerCase() === root.replace(/\\/g, '/').toLowerCase()
+      )
+  );
+  const toggleTrust = async () => {
+    if (!root) return;
+    const next = trusted ? await window.studio.untrustWorkspace() : await window.studio.trustWorkspace();
+    setSettings(next);
+  };
 
   return (
     <footer className="status-bar">
@@ -134,6 +146,21 @@ export function StatusBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         >
           <Globe2 size={11} />
         </button>
+        {root && (
+          <button
+            type="button"
+            className={'status-item ' + (trusted ? '' : 'warn')}
+            title={
+              trusted
+                ? 'Trusted workspace (click to revoke trust)'
+                : 'Untrusted workspace — dev scripts require confirmation (click to trust)'
+            }
+            onClick={() => void toggleTrust()}
+          >
+            <ShieldCheck size={11} className={trusted ? 'status-ok' : 'status-warn'} />
+            {trusted ? 'Trusted' : 'Restricted'}
+          </button>
+        )}
         <button
           type="button"
           className="status-item"

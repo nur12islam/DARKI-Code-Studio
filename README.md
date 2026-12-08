@@ -62,7 +62,9 @@ Pages settings to run the build for you:
 ```bash
 git clone https://github.com/nur12islam/DARKI-Code-Studio.git
 cd DARKI-Code-Studio
-npm install
+npm ci
+npm run lint
+npm test
 npm run dev
 ```
 
@@ -96,18 +98,17 @@ Keys are encrypted with the OS credential store and are never returned to the re
 
 ## Safety
 
-- Every agent write, delete, command, commit, push, branch switch, pull and PR request requires explicit approval by default; requests time out as denied.
+- Every agent write, delete, command, commit, push, branch switch, pull and PR request requires explicit approval by default; requests time out as denied. Command approvals use a native OS dialog (`dialog.showMessageBox`) so the renderer cannot spoof command execution.
 - Review exact diffs and commands before approving. Approved commands can modify files or access the network.
-- AI-created commits block common secret file patterns such as `.env` and private keys.
-- Path validation blocks parent traversal and symlinks during project operations. The approval layer is not a sandbox for hostile code — review commands carefully.
+- AI write tools block `.git/`, `.github/`, and common secret file patterns such as `.env` and private keys, and `simple-git` disables `core.fsmonitor` and repository hooks.
+- Starting a project's `package.json` dev server requires explicit Workspace Trust confirmation via a native dialog.
+- Main process owns the active project root; path validation blocks parent traversal and symlinks during project and preview operations, and the static preview server enforces `Host` validation without wildcard CORS.
 - Never commit API keys, tokens, or private keys.
 
 ## Known limitations
 
-Early-stage software: preview console capture, full clone/pull conflict handling, undo history across restarts and end-to-end tests are still open. Git pushes use your saved GitHub token only for HTTPS remotes you own. The web demo cannot access real files or providers.
+Early-stage software: preview console capture, full clone/pull conflict handling, undo history across restarts and full Electron E2E tests are still open. The web demo cannot access real files or providers.
 
-## Open-source readiness
+## License
 
-The repository is being prepared for community review; review dependency licenses, confirm no credentials or private data are committed, and watch for a license announcement from the repository owner before redistributing.
-
-Contributions and focused bug reports are welcome.
+Licensed under the [MIT License](LICENSE). Contributions and focused bug reports are welcome.

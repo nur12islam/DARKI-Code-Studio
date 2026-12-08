@@ -1,4 +1,14 @@
-import { DEFAULT_GEMINI_MODEL, getSecret, getSetting, normalizeGeminiModel, type Provider } from './settings';
+import { scrubSecrets } from './security';
+import {
+  DEFAULT_GEMINI_MODEL,
+  getAllSecrets,
+  getSecret,
+  getSetting,
+  isGeminiModelExplicit,
+  normalizeGeminiModel,
+  setDiscoveredGeminiDefault,
+  type Provider
+} from './settings';
 
 export type ModelInfo = {
   id: string;
@@ -48,7 +58,9 @@ const GEMINI_RECOMMENDED = [
   'gemini-3.5-flash-lite',
   'gemini-3.1-pro-preview',
   'gemini-3-flash-preview',
-  'gemini-3.1-flash-lite'
+  'gemini-3.1-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro'
 ];
 
 const NON_CHAT_MODEL =
@@ -66,7 +78,7 @@ function requireKey(provider: Provider) {
   return key;
 }
 
-async function readError(response: Response, prefix: string) {
+async function readError(response: Response, prefix: string, isGemini = false) {
   const text = await response.text().catch(() => '');
   let message = text;
   try {
@@ -78,10 +90,16 @@ async function readError(response: Response, prefix: string) {
   } catch {
     // Use raw text.
   }
-  message = String(message || '').replace(/\s+/g, ' ').slice(0, 500);
+  message = scrubSecrets(String(message || '').replace(/\s+/g, ' ').slice(0, 500), getAllSecrets());
   if (response.status === 401) message = 'Invalid or revoked API key. ' + message;
   else if (response.status === 403) message = 'Access denied for this API key. ' + message;
-  else if (response.status === 429) message = 'Rate limit reached. Wait a moment or check your provider quota. ' + message;
+  else if (response.status === 404 && isGemini) {
+    message =
+      message +
+      ' This Gemini model was not found or is unavailable for your key. Choose an available model in Settings → Providers or the top bar.';
+  } else if (response.status === 429) {
+    message = 'Rate limit reached. Wait a moment or check your provider quota. ' + message;
+  }
   return new Error(`${prefix} (${response.status}): ${message || 'request failed'}`);
 }
 
@@ -93,13 +111,13 @@ export async function listModels(provider: Provider): Promise<ModelInfo[]> {
   return provider === 'gemini' ? listGeminiModels() : listOpenRouterModels();
 }
 
-export async function listGeminiModels(): Promise<ModelInfo[]> {
+async function fetchGeminiApiModels(): Promise<ModelInfo[]> {
   const key = requireKey('gemini');
   const response = await fetch(`${GEMINI_NATIVE}/models?pageSize=1000`, {
     headers: { 'x-goog-api-key': key },
     signal: requestTimeout(30_000)
   });
-  if (!response.ok) throw await readError(response, 'Gemini model discovery failed');
+  if (!response.ok) throw await readError(response, 'Gemini model discovery failed', true);
   const body = (await response.json()) as {
     models?: Array<{
       name?: string;
@@ -136,14 +154,32 @@ export async function listGeminiModels(): Promise<ModelInfo[]> {
     if (aRank !== bRank) return (aRank < 0 ? 999 : aRank) - (bRank < 0 ? 999 : bRank);
     return b.id.localeCompare(a.id, undefined, { numeric: true });
   });
-  const defaultModel = normalizeGeminiModel(getSetting('geminiModel', DEFAULT_GEMINI_MODEL));
-  if (!models.some(model => model.id === defaultModel)) {
-    models.unshift({
-      id: defaultModel,
-      name: defaultModel,
+  return models;
+}
+
+export async function listGeminiModels(): Promise<ModelInfo[]> {
+  const models = await fetchGeminiApiModels();
+  const savedRaw = getSetting('geminiModel');
+  let activeModel = normalizeGeminiModel(savedRaw || DEFAULT_GEMINI_MODEL);
+
+  // On first run (before the user explicitly picked a model), fall back to the best
+  // verified model returned by the API if the default isn't available for this key.
+  if (!isGeminiModelExplicit() && models.length > 0 && !models.some(model => model.id === activeModel)) {
+    const preferred =
+      models.find(model => model.recommended) ||
+      models.find(model => /flash/i.test(model.id)) ||
+      models[0];
+    activeModel = preferred.id;
+    await setDiscoveredGeminiDefault(activeModel);
+  }
+
+  if (activeModel && !models.some(model => model.id === activeModel)) {
+    models.push({
+      id: activeModel,
+      name: activeModel,
       description: 'Saved model (not returned by Google for this key)',
       supportsTools: true,
-      recommended: true,
+      recommended: false,
       isFree: false
     });
   }
@@ -190,17 +226,25 @@ export async function listOpenRouterModels(): Promise<ModelInfo[]> {
 export async function testProvider(provider: Provider): Promise<ProviderTestResult> {
   try {
     if (provider === 'gemini') {
-      const models = await listGeminiModels();
+      const apiModels = await fetchGeminiApiModels();
+      // Sync first-run default if unconfigured and default isn't returned.
+      if (!isGeminiModelExplicit() && apiModels.length > 0 && !apiModels.some(m => m.id === DEFAULT_GEMINI_MODEL)) {
+        const preferred =
+          apiModels.find(model => model.recommended) ||
+          apiModels.find(model => /flash/i.test(model.id)) ||
+          apiModels[0];
+        await setDiscoveredGeminiDefault(preferred.id);
+      }
       const wanted = normalizeGeminiModel(getSetting('geminiModel', DEFAULT_GEMINI_MODEL));
-      const exists = models.some(model => model.id === wanted);
+      const exists = apiModels.some(model => model.id === wanted);
       return {
         ok: true,
         provider,
-        models: models.length,
-        message: `Gemini key verified. ${models.length} text model${models.length === 1 ? '' : 's'} available.`,
+        models: apiModels.length,
+        message: `Gemini key verified. ${apiModels.length} text model${apiModels.length === 1 ? '' : 's'} available.`,
         detail: exists
           ? `Active model: ${wanted}`
-          : `The saved model “${wanted}” was not returned for this key. Pick another model in Settings → Models.`
+          : `The saved model “${wanted}” was not returned for this key. Pick an available model in Settings → Providers.`
       };
     }
 
@@ -242,7 +286,7 @@ export async function testProvider(provider: Provider): Promise<ProviderTestResu
     return {
       ok: false,
       provider,
-      message: error instanceof Error ? error.message : String(error)
+      message: scrubSecrets(error instanceof Error ? error.message : String(error), getAllSecrets())
     };
   }
 }
@@ -306,7 +350,9 @@ export async function streamChat(request: StreamChatRequest): Promise<StreamChat
     }
   );
 
-  if (!response.ok) throw await readError(response, isGemini ? 'Gemini request failed' : 'OpenRouter request failed');
+  if (!response.ok) {
+    throw await readError(response, isGemini ? 'Gemini request failed' : 'OpenRouter request failed', isGemini);
+  }
   if (!response.body) throw new Error('The provider returned an empty streaming response.');
 
   const reader = response.body.getReader();
@@ -348,7 +394,9 @@ export async function streamChat(request: StreamChatRequest): Promise<StreamChat
     } catch {
       return;
     }
-    if (payload.error) throw new Error(payload.error.message || 'The model provider returned an error.');
+    if (payload.error) {
+      throw new Error(scrubSecrets(payload.error.message || 'The model provider returned an error.', getAllSecrets()));
+    }
     if (payload.usage) {
       usage = {
         promptTokens: payload.usage.prompt_tokens,

@@ -37,10 +37,47 @@ export function assertProject(root: string) {
   if (!root || !path.isAbsolute(root)) throw new Error('Choose a valid project folder first.');
 }
 
+export function isInsideRoot(root: string, target: string): boolean {
+  const base = path.resolve(root);
+  const resolved = path.resolve(target);
+  const normBase = process.platform === 'win32' ? base.toLowerCase() : base;
+  const normTarget = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  if (normTarget === normBase) return true;
+  const prefix = normBase.endsWith(path.sep) ? normBase : normBase + path.sep;
+  return normTarget.startsWith(prefix);
+}
+
+function splitCleanSegments(relativePath: string): string[] {
+  if (relativePath.includes('\0')) throw new Error('Invalid null byte in path.');
+  return relativePath
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter(Boolean)
+    .map(segment => {
+      if (process.platform === 'win32' && segment.includes(':')) {
+        throw new Error('Invalid colon in relative path.');
+      }
+      return segment.replace(/[. ]+$/, '').toLowerCase();
+    });
+}
+
+export function isGitInternalPath(relativePath: string): boolean {
+  const segments = splitCleanSegments(relativePath);
+  return segments.some(segment => segment === '.git');
+}
+
+export function isProtectedRepoPath(relativePath: string): boolean {
+  const segments = splitCleanSegments(relativePath);
+  return segments.some(segment => segment === '.git' || segment === '.github');
+}
+
 export function safeTarget(root: string, relative: string) {
+  if (typeof relative !== 'string' || relative.includes('\0')) {
+    throw new Error('Invalid project-relative path.');
+  }
   const base = path.resolve(root);
   const target = path.resolve(base, relative || '.');
-  if (target !== base && !target.startsWith(base + path.sep)) {
+  if (!isInsideRoot(base, target)) {
     throw new Error('Path escapes the opened project folder.');
   }
   return target;
@@ -52,6 +89,7 @@ export async function assertSafePath(root: string, relative: string) {
   const target = safeTarget(root, relative);
   const rel = path.relative(base, target);
   let current = base;
+  let deepestExisting = base;
   const parts = rel ? rel.split(path.sep) : [];
   for (let i = 0; i < parts.length; i++) {
     current = path.join(current, parts[i]);
@@ -59,22 +97,56 @@ export async function assertSafePath(root: string, relative: string) {
       const stat = await fs.lstat(current);
       if (stat.isSymbolicLink()) throw new Error('Symbolic links are blocked for project operations.');
       if (i < parts.length - 1 && !stat.isDirectory()) throw new Error('A parent path component is not a directory.');
+      deepestExisting = current;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') break;
       throw error;
     }
   }
+  try {
+    const [realBase, realExisting] = await Promise.all([fs.realpath(base), fs.realpath(deepestExisting)]);
+    if (!isInsideRoot(realBase, realExisting)) {
+      throw new Error('Path escapes the opened project folder.');
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   return target;
 }
 
 export function isSensitiveFile(relativePath: string) {
-  const normalized = relativePath.replace(/\\/g, '/').toLowerCase();
-  const name = normalized.split('/').pop() || '';
+  const segments = splitCleanSegments(relativePath);
+  const normalized = segments.join('/');
+  const name = segments[segments.length - 1] || '';
   if (/(^|\/)\.env(\.|$)/i.test(normalized) && !/\.(example|sample|template)$/i.test(normalized)) return true;
-  if (/(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519|credentials\.json|secrets\.json|service-account\.json)$/i.test(normalized)) return true;
+  if (/(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519|credentials\.json|secrets\.json|service-account\.json)$/i.test(normalized)) {
+    return true;
+  }
   if (/\.(pem|p12|pfx|key|keystore|jks)$/i.test(normalized)) return true;
   if (/^(\.npmrc|\.pypirc|\.netrc|\.git-credentials|auth\.json)$/i.test(name)) return true;
   return false;
+}
+
+export function scrubSecrets(text: string, secrets: Array<string | undefined | null> = []): string {
+  let out = String(text ?? '');
+  for (const rawSecret of secrets) {
+    const secret = rawSecret?.trim();
+    if (!secret || secret.length < 4) continue;
+    const variants = new Set<string>([
+      secret,
+      encodeURIComponent(secret),
+      Buffer.from(`x-access-token:${secret}`).toString('base64')
+    ]);
+    for (const variant of variants) {
+      if (variant && variant.length >= 4) {
+        out = out.split(variant).join('[REDACTED]');
+      }
+    }
+  }
+  out = out.replace(/(https?:\/\/)[^/@\s]+@/gi, '$1[REDACTED]@');
+  out = out.replace(/(AUTHORIZATION:\s*(?:basic|bearer)\s+)[A-Za-z0-9+/=._-]+/gi, '$1[REDACTED]');
+  out = out.replace(/\b(ghp_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-or-v1-[A-Za-z0-9]{10,})\b/g, '[REDACTED]');
+  return out;
 }
 
 export async function walk(root: string, current = '', depth = 0, result: TreeEntry[] = []): Promise<TreeEntry[]> {
@@ -110,6 +182,9 @@ export async function readProjectFile(root: string, relative: string) {
 }
 
 export async function readProjectFileForAgent(root: string, relative: string) {
+  if (isGitInternalPath(relative)) {
+    throw new Error('Reading internal .git files is blocked (' + relative + ').');
+  }
   if (isSensitiveFile(relative)) {
     throw new Error('Reading credential or secret files is blocked (' + relative + '). Ask the user to provide any required values directly.');
   }
@@ -120,6 +195,7 @@ export async function writeProjectFile(root: string, relative: string, content: 
   assertProject(root);
   if (!relative || !relative.trim()) throw new Error('A relative file path is required.');
   if (relative.split(/[\\/]/).some(part => part === '..')) throw new Error('Invalid project-relative path.');
+  if (isGitInternalPath(relative)) throw new Error('Writing inside .git/ is blocked (' + relative + ').');
   const target = await assertSafePath(root, relative);
   await fs.mkdir(path.dirname(target), { recursive: true });
   try {
@@ -142,6 +218,7 @@ export async function createProjectItem(
   if (!relative || relative.split(/[\\/]/).some(part => part === '..')) {
     throw new Error('Invalid project-relative path.');
   }
+  if (isGitInternalPath(relative)) throw new Error('Creating items inside .git/ is blocked (' + relative + ').');
   const target = await assertSafePath(root, relative);
   if (type === 'directory') {
     await fs.mkdir(target, { recursive: overwrite });
@@ -166,6 +243,7 @@ export async function createProjectItem(
 
 export async function deleteProjectItem(root: string, relative: string) {
   assertProject(root);
+  if (isGitInternalPath(relative)) throw new Error('Deleting items inside .git/ is blocked (' + relative + ').');
   const target = await assertSafePath(root, relative);
   const stat = await fs.lstat(target);
   if (stat.isSymbolicLink()) throw new Error('Refusing to delete symbolic links.');
@@ -175,6 +253,9 @@ export async function deleteProjectItem(root: string, relative: string) {
 
 export async function renameProjectItem(root: string, from: string, to: string) {
   assertProject(root);
+  if (isGitInternalPath(from) || isGitInternalPath(to)) {
+    throw new Error('Renaming items inside .git/ is blocked.');
+  }
   const source = await assertSafePath(root, from);
   const target = await assertSafePath(root, to);
   if (!to || to.split(/[\\/]/).some(part => part === '..')) throw new Error('Invalid destination path.');

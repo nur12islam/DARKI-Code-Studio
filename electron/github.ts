@@ -1,7 +1,6 @@
-import simpleGit from 'simple-git';
-import { getSecret, setGithubLogin } from './settings';
-import { assertProject } from './security';
-import { gitCommit, gitInit, gitPush, gitSummary } from './git';
+import { getAllSecrets, getSecret, setGithubLogin } from './settings';
+import { assertProject, scrubSecrets } from './security';
+import { gitCommit, gitInit, gitPush, gitSetOriginRemote, gitSummary } from './git';
 
 export type GithubUser = {
   login: string;
@@ -40,7 +39,7 @@ async function api<T = Record<string, unknown>>(endpoint: string, init: RequestI
   });
   const body = (await response.json().catch(() => ({}))) as { message?: string };
   if (!response.ok) {
-    throw new Error('GitHub API ' + response.status + ': ' + (body.message || 'request failed'));
+    throw new Error(scrubSecrets('GitHub API ' + response.status + ': ' + (body.message || 'request failed'), getAllSecrets()));
   }
   return body as T;
 }
@@ -115,18 +114,8 @@ export async function createRepoAndPublish(input: {
   try {
     const summary = await gitSummary(input.root);
     if (!summary.isRepo) await gitInit(input.root);
-    const git = simpleGit(input.root);
-    const remotes = await git.getRemotes(true);
-    const origin = remotes.find(remote => remote.name === 'origin');
-    const authenticated = cloneUrl.replace(
-      /^https:\/\//i,
-      'https://' + encodeURIComponent(getSecret('githubToken') || '') + '@'
-    );
-    if (origin) {
-      await git.remote(['set-url', 'origin', authenticated]);
-    } else {
-      await git.addRemote('origin', authenticated);
-    }
+    // Store only the clean HTTPS URL without embedding credentials in .git/config.
+    await gitSetOriginRemote(input.root, cloneUrl);
 
     const current = await gitSummary(input.root);
     let committed = false;
@@ -142,11 +131,12 @@ export async function createRepoAndPublish(input: {
       detail: committed ? 'Committed local changes and pushed.' : 'Pushed existing commits.'
     };
   } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
     return {
       repoUrl: htmlUrl,
       published: false,
       message: 'Repository created, but publishing the project failed.',
-      detail: error instanceof Error ? error.message : String(error)
+      detail: scrubSecrets(raw, getAllSecrets())
     };
   }
 }

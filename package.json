@@ -2,26 +2,31 @@
   "name": "darki-code-studio",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "author": "nurislam (darki)",
   "description": "A desktop AI coding agent with visible tools, real diffs and encrypted provider keys",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
     "build": "tsc -p tsconfig.json --noEmit && vite build && tsc -p electron/tsconfig.json",
+    "lint": "eslint .",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/electron/*.test.js",
     "start": "electron .",
     "dist": "npm run build && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
     "lucide-react": "^0.468.0",
+    "monaco-editor": "^0.58.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^9.0.1",
     "remark-gfm": "^4.0.0",
-    "simple-git": "^3.27.0",
+    "simple-git": "^4.2.2",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.10.2",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
@@ -29,13 +34,19 @@
     "autoprefixer": "^10.4.20",
     "concurrently": "^9.1.0",
     "cross-env": "^7.0.3",
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.0.1",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
     "typescript": "^5.7.2",
+    "typescript-eslint": "^8.58.0",
     "vite": "^6.0.5",
     "wait-on": "^8.0.1"
+  },
+  "overrides": {
+    "dompurify": "^3.5.1"
   },
   "build": {
     "appId": "online.darki.codestudio",

@@ -235,7 +235,6 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
     };
     const requestId = uid();
     const request = {
-      root,
       requestId,
       provider,
       model,

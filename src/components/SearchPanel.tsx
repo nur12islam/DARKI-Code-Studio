@@ -28,7 +28,7 @@ export function SearchPanel({ onOpenFileAt }: Props) {
     setError(null);
     const timer = window.setTimeout(() => {
       void window.studio
-        .searchFiles(root, query.trim(), 200)
+        .searchFiles(query.trim(), 200)
         .then(result => {
           if (cancelled) return;
           setMatches(result);

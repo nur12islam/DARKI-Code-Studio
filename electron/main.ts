@@ -1,30 +1,36 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import {
   assertProject,
   createProjectItem,
   deleteProjectItem,
+  isInsideRoot,
+  killProcessTree,
   readProjectFile,
   renameProjectItem,
   runCommand,
+  scrubSecrets,
   searchFiles,
   walk,
   writeProjectFile,
-  killProcessTree,
   type TreeEntry
 } from './security';
 import {
+  getAllSecrets,
   getRecentProjects,
   getSetting,
+  isWorkspaceTrusted,
   loadSettings,
+  normalizeWorkspacePath,
   publicSettings,
   rememberProject,
+  trustWorkspace,
+  untrustWorkspace,
   updateSettings,
   type SettingsPatch
 } from './settings';
-import { listModels, streamChat, testProvider, type ChatMessage } from './providers';
+import { listModels, testProvider, type ChatMessage } from './providers';
 import { runAgent, setApprovalHandler, undoLastAiChange, type AgentEvent, type ApprovalAction } from './agent';
 import {
   gitBranches,
@@ -45,6 +51,7 @@ import {
   verifyGithub
 } from './github';
 import {
+  detectDevCommand,
   getDevServerStatus,
   getStaticPreview,
   setDevOutputHandler,
@@ -55,10 +62,34 @@ import {
 } from './preview';
 
 let mainWindow: BrowserWindow | null = null;
+let activeProjectRoot: string | null = null;
+const authorizedParents = new Set<string>();
 const pendingApprovals = new Map<string, (approved: boolean) => void>();
 const chatControllers = new Map<string, AbortController>();
 const runningCommands = new Map<string, ReturnType<typeof runCommand>['child']>();
 let approvalSeq = 0;
+
+function requireActiveRoot(): string {
+  if (!activeProjectRoot) throw new Error('Open a project folder first.');
+  assertProject(activeProjectRoot);
+  return activeProjectRoot;
+}
+
+function setActiveRoot(nextRoot: string | null) {
+  const resolved = nextRoot ? path.resolve(nextRoot) : null;
+  if (activeProjectRoot && resolved !== activeProjectRoot) {
+    stopStaticServer();
+    stopDevServer();
+  }
+  activeProjectRoot = resolved;
+}
+
+function isKnownRecentRoot(candidate: string): boolean {
+  const target = normalizeWorkspacePath(candidate);
+  const last = getSetting('lastProjectRoot');
+  if (last && normalizeWorkspacePath(last) === target) return true;
+  return getRecentProjects().some(item => normalizeWorkspacePath(item) === target);
+}
 
 function createWindow() {
   nativeTheme.themeSource = 'dark';
@@ -108,6 +139,26 @@ function createWindow() {
 
 async function approve(action: ApprovalAction): Promise<boolean> {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
+
+  // Command approvals are always confirmed via native OS dialog so a compromised renderer cannot spoof approval.
+  if (action.kind === 'command') {
+    const trusted = isWorkspaceTrusted(activeProjectRoot);
+    const result = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      title: action.title || 'Approve Command Execution',
+      message: 'Allow DARKI Code Studio to run this PowerShell command?',
+      detail:
+        `Project: ${activeProjectRoot || '(none)'}${trusted ? '' : ' (Untrusted workspace)'}\n\n` +
+        `Command:\n${action.detail}\n\n` +
+        'Commands run with your Windows user privileges and can modify files or access the network.',
+      buttons: ['Cancel', 'Run command'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    });
+    return result.response === 1;
+  }
+
   const id = String(++approvalSeq);
   return new Promise<boolean>(resolve => {
     const timer = setTimeout(() => {
@@ -281,11 +332,6 @@ h1 span{color:#67e8f9}p{color:#94a3b8;line-height:1.7}code{color:#c4b5fd}button{
   };
 }
 
-async function remember(folder: string) {
-  rememberProject(folder);
-  await updateSettings({ recentProjects: getRecentProjects(), lastProjectRoot: folder });
-}
-
 async function registerIpc() {
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
@@ -299,7 +345,14 @@ async function registerIpc() {
     await shell.openExternal(url);
   });
   ipcMain.handle('app:showItemInFolder', (_event, target: string) => {
-    shell.showItemInFolder(target);
+    const resolved = path.resolve(String(target || ''));
+    const settingsPath = path.resolve(publicSettings().settingsPath);
+    const inActiveProject = activeProjectRoot ? isInsideRoot(activeProjectRoot, resolved) : false;
+    const isSettingsFile = normalizeWorkspacePath(resolved) === normalizeWorkspacePath(settingsPath);
+    if (!isSettingsFile && !inActiveProject) {
+      throw new Error('Only the settings file or items inside the active project can be revealed.');
+    }
+    shell.showItemInFolder(resolved);
   });
 
   ipcMain.handle('settings:get', () => publicSettings());
@@ -324,7 +377,6 @@ async function registerIpc() {
     async (
       _event,
       request: {
-        root: string;
         requestId: string;
         provider: 'gemini' | 'openrouter';
         model: string;
@@ -335,7 +387,7 @@ async function registerIpc() {
       }
     ) => {
       if (!request?.requestId) throw new Error('Missing request id.');
-      assertProject(request.root);
+      const root = requireActiveRoot();
       if (!Array.isArray(request.messages) || !request.messages.length) throw new Error('Message history is empty.');
       const previous = chatControllers.get(request.requestId);
       if (previous) previous.abort();
@@ -357,7 +409,7 @@ async function registerIpc() {
         const result = await runAgent(
           {
             requestId: request.requestId,
-            root: request.root,
+            root,
             provider: request.provider === 'openrouter' ? 'openrouter' : 'gemini',
             model: request.model,
             messages: request.messages,
@@ -374,7 +426,8 @@ async function registerIpc() {
         if (controller.signal.aborted) {
           return { content: '', steps: 0, cancelled: true };
         }
-        throw error;
+        const message = scrubSecrets(error instanceof Error ? error.message : String(error), getAllSecrets());
+        throw new Error(message, { cause: error });
       } finally {
         chatControllers.delete(request.requestId);
       }
@@ -402,21 +455,50 @@ async function registerIpc() {
       properties: ['openDirectory', 'createDirectory']
     });
     if (result.canceled || !result.filePaths[0]) return null;
-    const root = result.filePaths[0];
-    await remember(root);
+    const root = path.resolve(result.filePaths[0]);
+    setActiveRoot(root);
+    await rememberProject(root);
     return root;
   });
   ipcMain.handle('project:openRecent', async (_event, root: string) => {
     assertProject(root);
-    const stat = await fs.stat(root).catch(() => null);
+    if (!isKnownRecentRoot(root)) {
+      throw new Error('Only previously opened projects can be reopened without using the folder picker.');
+    }
+    const resolved = path.resolve(root);
+    const stat = await fs.stat(resolved).catch(() => null);
     if (!stat?.isDirectory()) throw new Error('That project folder is no longer available.');
-    await remember(root);
-    return root;
+    setActiveRoot(resolved);
+    await rememberProject(resolved);
+    return resolved;
   });
   ipcMain.handle('project:validate', async (_event, root: string) => {
-    if (!root || !path.isAbsolute(root)) return false;
+    if (!root || !path.isAbsolute(root) || !isKnownRecentRoot(root)) return false;
     const stat = await fs.stat(root).catch(() => null);
     return Boolean(stat?.isDirectory());
+  });
+  ipcMain.handle('project:trust', async () => {
+    const root = requireActiveRoot();
+    if (isWorkspaceTrusted(root)) return publicSettings();
+    if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Main window unavailable.');
+    const result = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      title: 'Trust this workspace?',
+      message: `Trust “${path.basename(root)}”?`,
+      detail:
+        `Folder: ${root}\n\n` +
+        'Trusting a workspace allows its package.json dev server script to be started from the Preview panel. Only trust folders you created or whose authors you trust.',
+      buttons: ['Cancel', 'Trust workspace'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    });
+    if (result.response !== 1) return publicSettings();
+    return trustWorkspace(root);
+  });
+  ipcMain.handle('project:untrust', async () => {
+    const root = requireActiveRoot();
+    return untrustWorkspace(root);
   });
   ipcMain.handle('project:parent', async () => {
     const result = await dialog.showOpenDialog({
@@ -424,15 +506,36 @@ async function registerIpc() {
       buttonLabel: 'Choose parent folder',
       properties: ['openDirectory', 'createDirectory']
     });
-    return result.canceled ? null : result.filePaths[0];
+    if (result.canceled || !result.filePaths[0]) return null;
+    const chosen = path.resolve(result.filePaths[0]);
+    authorizedParents.add(normalizeWorkspacePath(chosen));
+    return chosen;
   });
   ipcMain.handle(
     'project:create',
     async (_event, parent: string, name: string, template: Template = 'react') => {
       assertProject(parent);
+      const resolvedParent = path.resolve(parent);
+      const normalizedParent = normalizeWorkspacePath(resolvedParent);
+      const knownParent =
+        authorizedParents.has(normalizedParent) ||
+        getRecentProjects().some(item => normalizeWorkspacePath(path.dirname(item)) === normalizedParent);
+      if (!knownParent) {
+        if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Choose the parent folder with Browse.');
+        const confirmParent = await dialog.showMessageBox(mainWindow, {
+          type: 'question',
+          title: 'Create project in this folder?',
+          message: `Create a new project inside “${resolvedParent}”?`,
+          buttons: ['Cancel', 'Create here'],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true
+        });
+        if (confirmParent.response !== 1) throw new Error('Project creation cancelled.');
+      }
       const clean = validateProjectName(name);
-      const target = path.resolve(parent, clean);
-      if (path.dirname(target) !== path.resolve(parent)) {
+      const target = path.resolve(resolvedParent, clean);
+      if (path.dirname(target) !== resolvedParent) {
         throw new Error('Project must be created directly inside the selected parent folder.');
       }
       await fs.mkdir(target, { recursive: false });
@@ -445,7 +548,9 @@ async function registerIpc() {
         await fs.mkdir(path.dirname(file), { recursive: true });
         await fs.writeFile(file, content, 'utf8');
       }
-      await remember(target);
+      setActiveRoot(target);
+      await trustWorkspace(target);
+      await rememberProject(target);
       return target;
     }
   );
@@ -467,51 +572,48 @@ async function registerIpc() {
     if (exists) throw new Error(`Destination already exists: ${destination}`);
     const { gitClone } = await import('./git');
     await gitClone(String(url), destination);
-    await remember(destination);
+    setActiveRoot(destination);
+    await rememberProject(destination);
     return destination;
   });
 
-  ipcMain.handle('fs:list', async (_event, root: string): Promise<TreeEntry[]> => {
-    assertProject(root);
-    return walk(root);
-  });
-  ipcMain.handle('fs:read', async (_event, root: string, relative: string) => readProjectFile(root, relative));
-  ipcMain.handle('fs:write', async (_event, root: string, relative: string, content: string) => {
-    await writeProjectFile(root, relative, String(content ?? ''));
+  ipcMain.handle('fs:list', async (): Promise<TreeEntry[]> => walk(requireActiveRoot()));
+  ipcMain.handle('fs:read', async (_event, relative: string) => readProjectFile(requireActiveRoot(), relative));
+  ipcMain.handle('fs:write', async (_event, relative: string, content: string) => {
+    await writeProjectFile(requireActiveRoot(), relative, String(content ?? ''));
   });
   ipcMain.handle(
     'fs:create',
     async (
       _event,
-      root: string,
       relative: string,
       type: 'file' | 'directory',
       content?: string,
       overwrite = false
     ) => {
-      await createProjectItem(root, relative, type, content, Boolean(overwrite));
+      await createProjectItem(requireActiveRoot(), relative, type, content, Boolean(overwrite));
     }
   );
-  ipcMain.handle('fs:delete', async (_event, root: string, relative: string) => {
-    await deleteProjectItem(root, relative);
+  ipcMain.handle('fs:delete', async (_event, relative: string) => {
+    await deleteProjectItem(requireActiveRoot(), relative);
   });
-  ipcMain.handle('fs:rename', async (_event, root: string, from: string, to: string) => {
-    await renameProjectItem(root, from, to);
+  ipcMain.handle('fs:rename', async (_event, from: string, to: string) => {
+    await renameProjectItem(requireActiveRoot(), from, to);
   });
-  ipcMain.handle('fs:search', async (_event, root: string, query: string, limit = 100) => {
-    return searchFiles(root, query, Math.min(200, Number(limit) || 100));
+  ipcMain.handle('fs:search', async (_event, query: string, limit = 100) => {
+    return searchFiles(requireActiveRoot(), query, Math.min(200, Number(limit) || 100));
   });
-  ipcMain.handle('undo:last', async (_event, root: string) => undoLastAiChange(root));
+  ipcMain.handle('undo:last', async () => undoLastAiChange(requireActiveRoot()));
 
-  ipcMain.handle('git:summary', async (_event, root: string) => gitSummary(root));
-  ipcMain.handle('git:diff', async (_event, root: string, file?: string) => gitDiff(root, file));
-  ipcMain.handle('git:commit', async (_event, root: string, message: string) => gitCommit(root, message));
-  ipcMain.handle('git:push', async (_event, root: string) => gitPush(root));
-  ipcMain.handle('git:pull', async (_event, root: string) => gitPull(root));
-  ipcMain.handle('git:branches', async (_event, root: string) => gitBranches(root));
-  ipcMain.handle('git:checkout', async (_event, root: string, branch: string) => gitCheckout(root, branch));
-  ipcMain.handle('git:createBranch', async (_event, root: string, branch: string) => gitCreateBranch(root, branch));
-  ipcMain.handle('git:init', async (_event, root: string) => gitInit(root));
+  ipcMain.handle('git:summary', async () => gitSummary(requireActiveRoot()));
+  ipcMain.handle('git:diff', async (_event, file?: string) => gitDiff(requireActiveRoot(), file));
+  ipcMain.handle('git:commit', async (_event, message: string) => gitCommit(requireActiveRoot(), message));
+  ipcMain.handle('git:push', async () => gitPush(requireActiveRoot()));
+  ipcMain.handle('git:pull', async () => gitPull(requireActiveRoot()));
+  ipcMain.handle('git:branches', async () => gitBranches(requireActiveRoot()));
+  ipcMain.handle('git:checkout', async (_event, branch: string) => gitCheckout(requireActiveRoot(), branch));
+  ipcMain.handle('git:createBranch', async (_event, branch: string) => gitCreateBranch(requireActiveRoot(), branch));
+  ipcMain.handle('git:init', async () => gitInit(requireActiveRoot()));
 
   ipcMain.handle('github:verify', async () => verifyGithub());
   ipcMain.handle('github:repos', async () => listGithubRepos());
@@ -519,8 +621,14 @@ async function registerIpc() {
     'github:create',
     async (
       _event,
-      input: { root?: string | null; name: string; description?: string; private?: boolean }
-    ) => createRepoAndPublish(input)
+      input: { includeProject?: boolean; name: string; description?: string; private?: boolean }
+    ) =>
+      createRepoAndPublish({
+        root: input.includeProject ? requireActiveRoot() : null,
+        name: input.name,
+        description: input.description,
+        private: input.private
+      })
   );
   ipcMain.handle(
     'github:pr',
@@ -531,18 +639,43 @@ async function registerIpc() {
   );
   ipcMain.handle('github:prs', async (_event, owner: string, repo: string) => listPullRequests(owner, repo));
 
-  ipcMain.handle('preview:startStatic', async (_event, root: string) => startStaticServer(root));
+  ipcMain.handle('preview:startStatic', async () => startStaticServer(requireActiveRoot()));
   ipcMain.handle('preview:stopStatic', () => stopStaticServer());
   ipcMain.handle('preview:status', () => getStaticPreview());
-  ipcMain.handle('dev:start', async (_event, root: string) => startDevServer(root));
+  ipcMain.handle('dev:start', async () => {
+    const root = requireActiveRoot();
+    const { command, script, scriptBody } = await detectDevCommand(root);
+    if (!isWorkspaceTrusted(root)) {
+      if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Main window unavailable.');
+      const res = await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: 'Workspace Trust Required',
+        message: `Trust “${path.basename(root)}” to run its ${script} script?`,
+        detail:
+          `Folder: ${root}\nCommand: ${command}\npackage.json "${script}": ${scriptBody}\n\n` +
+          'Running scripts from untrusted projects can execute arbitrary code on your PC. Only trust folders you created or whose authors you trust.',
+        buttons: ['Cancel', 'Trust workspace & start', 'Run once'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+      });
+      if (res.response === 0) {
+        throw new Error('Workspace is not trusted. Dev server was not started.');
+      }
+      if (res.response === 1) {
+        await trustWorkspace(root);
+      }
+    }
+    return startDevServer(root);
+  });
   ipcMain.handle('dev:stop', () => {
     stopDevServer();
     return true;
   });
   ipcMain.handle('dev:status', () => getDevServerStatus());
 
-  ipcMain.handle('command:run', async (_event, root: string, command: string, requestId: string) => {
-    assertProject(root);
+  ipcMain.handle('command:run', async (_event, command: string, requestId: string) => {
+    const root = requireActiveRoot();
     const clean = String(command || '').trim();
     if (!clean) throw new Error('Command is empty.');
     const approved = await approve({

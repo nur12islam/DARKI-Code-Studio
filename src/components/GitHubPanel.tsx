@@ -138,7 +138,7 @@ export function GitHubPanel({ onOpenSettings, onOpenWorkspace, onRefreshGit }: P
     setPublishing(true);
     try {
       const result = await window.studio.githubCreate({
-        root: root || null,
+        includeProject: Boolean(root),
         name: publishName.trim(),
         description: publishDescription.trim() || undefined,
         private: privateRepo

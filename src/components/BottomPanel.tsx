@@ -74,7 +74,7 @@ export function BottomPanel() {
     setHistoryIndex(-1);
     appendTerminal(`PS ${root}> ${value}`, 'input');
     try {
-      const result = await window.studio.runCommand(root, value, requestId);
+      const result = await window.studio.runCommand(value, requestId);
       appendTerminal(
         result.timedOut ? `\nCommand timed out after 180 seconds.` : `\nProcess exited with code ${result.code ?? 'unknown'}.`,
         result.code === 0 && !result.timedOut ? 'success' : 'error'

@@ -16,6 +16,7 @@ export type PublicSettings = {
   editorWordWrap: boolean;
   temperature: number;
   recentProjects: string[];
+  trustedWorkspaces: string[];
   lastProjectRoot: string | null;
   githubLogin: string | null;
   hasGeminiKey: boolean;
@@ -44,10 +45,11 @@ export type SettingKey =
   | 'editorWordWrap'
   | 'temperature'
   | 'recentProjects'
+  | 'trustedWorkspaces'
   | 'lastProjectRoot'
   | 'githubLogin';
 
-const ALLOWED_KEYS = new Set<string>([
+const USER_WRITABLE_KEYS = new Set<string>([
   ...SECRET_KEYS,
   'modelProvider',
   'geminiModel',
@@ -57,13 +59,19 @@ const ALLOWED_KEYS = new Set<string>([
   'fallbackModels',
   'editorFontSize',
   'editorWordWrap',
-  'temperature',
+  'temperature'
+]);
+
+const INTERNAL_STORED_KEYS = new Set<string>([
+  ...USER_WRITABLE_KEYS,
   'recentProjects',
+  'trustedWorkspaces',
   'lastProjectRoot',
   'githubLogin'
 ]);
 
 const settings: Record<string, string> = {};
+let geminiModelExplicit = false;
 const isSecret = (key: string): key is SecretKey => (SECRET_KEYS as readonly string[]).includes(key);
 
 function settingsFile() {
@@ -85,7 +93,13 @@ export function maskSecret(value: string | undefined | null) {
   return '••••' + trimmed.slice(-4);
 }
 
+export function normalizeWorkspacePath(root: string): string {
+  const resolved = path.resolve(root);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
 export async function loadSettings() {
+  geminiModelExplicit = false;
   try {
     const raw = JSON.parse(await fs.readFile(settingsFile(), 'utf8')) as Record<string, unknown>;
     for (const [rawKey, rawValue] of Object.entries(raw)) {
@@ -103,7 +117,10 @@ export async function loadSettings() {
       }
       // Never load legacy plaintext credentials.
       if (isSecret(rawKey)) continue;
-      if (ALLOWED_KEYS.has(rawKey)) settings[rawKey] = rawValue;
+      if (INTERNAL_STORED_KEYS.has(rawKey)) {
+        settings[rawKey] = rawValue;
+        if (rawKey === 'geminiModel' && rawValue.trim()) geminiModelExplicit = true;
+      }
     }
   } catch {
     // First run, or no settings file yet.
@@ -124,13 +141,26 @@ export async function loadSettings() {
             : 'ask';
   }
   if (settings.modelProvider !== 'openrouter') settings.modelProvider = 'gemini';
-  settings.geminiModel = normalizeGeminiModel(settings.geminiModel);
+  if (settings.geminiModel) {
+    settings.geminiModel = normalizeGeminiModel(settings.geminiModel);
+  }
 }
 
 export function normalizeGeminiModel(model: string | undefined): string {
   const normalized = String(model || '').trim().replace(/^models\//, '');
-  if (!normalized || normalized === 'gemini-2.5-flash') return DEFAULT_GEMINI_MODEL;
-  return normalized;
+  return normalized || DEFAULT_GEMINI_MODEL;
+}
+
+export function isGeminiModelExplicit() {
+  return geminiModelExplicit;
+}
+
+export async function setDiscoveredGeminiDefault(modelId: string) {
+  const clean = normalizeGeminiModel(modelId);
+  if (!clean) return;
+  settings.geminiModel = clean;
+  geminiModelExplicit = true;
+  await persistSettings();
 }
 
 export function getSetting(key: SettingKey | string, fallback = ''): string {
@@ -142,6 +172,10 @@ export function getSecret(key: SecretKey): string | undefined {
   return value && value.trim() ? value.trim() : undefined;
 }
 
+export function getAllSecrets(): string[] {
+  return SECRET_KEYS.map(key => getSecret(key)).filter((v): v is string => Boolean(v));
+}
+
 export function getRecentProjects(): string[] {
   try {
     const parsed = JSON.parse(settings.recentProjects || '[]') as unknown;
@@ -151,18 +185,57 @@ export function getRecentProjects(): string[] {
   }
 }
 
-export function rememberProject(root: string) {
-  const list = getRecentProjects().filter(item => item.toLowerCase() !== root.toLowerCase());
-  list.unshift(root);
-  settings.recentProjects = JSON.stringify(list.slice(0, 12));
-  settings.lastProjectRoot = root;
+export function getTrustedWorkspaces(): string[] {
+  try {
+    const parsed = JSON.parse(settings.trustedWorkspaces || '[]') as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
-export function forgetProject(root: string) {
+export function isWorkspaceTrusted(root: string | null): boolean {
+  if (!root) return false;
+  const target = normalizeWorkspacePath(root);
+  return getTrustedWorkspaces().some(item => normalizeWorkspacePath(item) === target);
+}
+
+export async function trustWorkspace(root: string): Promise<PublicSettings> {
+  const resolved = path.resolve(root);
+  const normalized = normalizeWorkspacePath(resolved);
+  const next = getTrustedWorkspaces().filter(item => normalizeWorkspacePath(item) !== normalized);
+  next.unshift(resolved);
+  settings.trustedWorkspaces = JSON.stringify(next.slice(0, 64));
+  await persistSettings();
+  return publicSettings();
+}
+
+export async function untrustWorkspace(root: string): Promise<PublicSettings> {
+  const normalized = normalizeWorkspacePath(root);
+  const next = getTrustedWorkspaces().filter(item => normalizeWorkspacePath(item) !== normalized);
+  settings.trustedWorkspaces = JSON.stringify(next);
+  await persistSettings();
+  return publicSettings();
+}
+
+export async function rememberProject(root: string) {
+  const resolved = path.resolve(root);
+  const list = getRecentProjects().filter(item => normalizeWorkspacePath(item) !== normalizeWorkspacePath(resolved));
+  list.unshift(resolved);
+  settings.recentProjects = JSON.stringify(list.slice(0, 12));
+  settings.lastProjectRoot = resolved;
+  await persistSettings();
+}
+
+export async function forgetProject(root: string) {
+  const normalized = normalizeWorkspacePath(root);
   settings.recentProjects = JSON.stringify(
-    getRecentProjects().filter(item => item.toLowerCase() !== root.toLowerCase())
+    getRecentProjects().filter(item => normalizeWorkspacePath(item) !== normalized)
   );
-  if (settings.lastProjectRoot === root) delete settings.lastProjectRoot;
+  if (settings.lastProjectRoot && normalizeWorkspacePath(settings.lastProjectRoot) === normalized) {
+    delete settings.lastProjectRoot;
+  }
+  await persistSettings();
 }
 
 export function publicSettings(): PublicSettings {
@@ -181,6 +254,7 @@ export function publicSettings(): PublicSettings {
     editorWordWrap: settings.editorWordWrap !== 'false',
     temperature: clampNumber(settings.temperature, 0, 2, 0.2),
     recentProjects: recent,
+    trustedWorkspaces: getTrustedWorkspaces(),
     lastProjectRoot: settings.lastProjectRoot || null,
     githubLogin: settings.githubLogin || null,
     hasGeminiKey: Boolean(getSecret('geminiKey')),
@@ -206,9 +280,6 @@ export type SettingsPatch = Partial<
     | 'editorFontSize'
     | 'editorWordWrap'
     | 'temperature'
-    | 'githubLogin'
-    | 'lastProjectRoot'
-    | 'recentProjects'
     | 'clearSecrets',
     string | boolean | number | string[]
   >
@@ -226,7 +297,7 @@ export async function updateSettings(patch: SettingsPatch) {
 
   for (const [key, rawValue] of Object.entries(patch)) {
     if (key === 'clearSecrets') continue;
-    if (!ALLOWED_KEYS.has(key)) throw new Error('Unsupported setting: ' + key);
+    if (!USER_WRITABLE_KEYS.has(key)) throw new Error('Unsupported setting: ' + key);
     if (rawValue === undefined || rawValue === null) continue;
 
     if (isSecret(key)) {
@@ -248,6 +319,7 @@ export async function updateSettings(patch: SettingsPatch) {
       next[key] = String(rawValue);
     } else if (key === 'geminiModel') {
       next[key] = normalizeGeminiModel(String(rawValue));
+      geminiModelExplicit = true;
     } else if (key === 'openrouterModel') {
       next[key] = String(rawValue).trim() || DEFAULT_OPENROUTER_MODEL;
     } else if (key === 'approvalMode') {
@@ -263,9 +335,6 @@ export async function updateSettings(patch: SettingsPatch) {
       next[key] = String(clampNumber(rawValue, 0, 2, 0.2));
     } else if (key === 'editorWordWrap') {
       next[key] = rawValue === true || rawValue === 'true' ? 'true' : 'false';
-    } else if (key === 'recentProjects') {
-      const list = Array.isArray(rawValue) ? rawValue : [];
-      next[key] = JSON.stringify(list.filter((item): item is string => typeof item === 'string').slice(0, 12));
     } else {
       next[key] = String(rawValue);
     }

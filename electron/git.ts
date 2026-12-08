@@ -1,8 +1,8 @@
-import simpleGit, { type SimpleGit } from 'simple-git';
+import { simpleGit, type SimpleGit } from 'simple-git';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { assertProject, isSensitiveFile } from './security';
-import { getSecret, getSetting } from './settings';
+import { assertProject, isSensitiveFile, scrubSecrets } from './security';
+import { getAllSecrets, getSecret, getSetting } from './settings';
 
 export type GitChange = {
   path: string;
@@ -32,13 +32,44 @@ export type GitCommitResult = {
   message: string;
 };
 
-function sanitizeRemote(url: string) {
-  return url.replace(/\/\/[^/@]+@/, '//');
+export function sanitizeRemote(url: string) {
+  return url.replace(/\/\/[^/@\s]+@/, '//');
+}
+
+function scrubError(error: unknown): Error {
+  const raw = error instanceof Error ? error.message : String(error);
+  return new Error(scrubSecrets(raw, getAllSecrets()));
+}
+
+function createGit(baseDir?: string, targetUrl?: string): SimpleGit {
+  const env: Record<string, string> = {
+    GIT_TERMINAL_PROMPT: '0'
+  };
+  const allowConfig = ['core.fsmonitor', 'core.hooksPath'];
+  const allowEnvironment = ['GIT_TERMINAL_PROMPT'];
+
+  const token = getSecret('githubToken');
+  if (token && targetUrl && /^https:\/\/(?:[^/@\s]+@)?github\.com\//i.test(targetUrl)) {
+    const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+    env.GIT_CONFIG_COUNT = '1';
+    env.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader';
+    env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
+    allowConfig.push('http.https://github.com/.extraheader');
+    allowEnvironment.push('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0');
+  }
+
+  const git = simpleGit({
+    ...(baseDir ? { baseDir } : {}),
+    config: ['core.fsmonitor=false', 'core.hooksPath=/dev/null'],
+    allowConfig,
+    allowEnvironment
+  });
+  return git.env(env);
 }
 
 function stateFor(index: string, workingDir: string) {
   if (index === '?' || workingDir === '?') return 'untracked';
-  if (index === 'U' || workingDir === 'U' || index === 'A' && workingDir === 'A') return 'conflict';
+  if (index === 'U' || workingDir === 'U' || (index === 'A' && workingDir === 'A')) return 'conflict';
   if (index === 'D' || workingDir === 'D') return 'deleted';
   if (index === 'R') return 'renamed';
   if (index === 'A') return 'added';
@@ -62,7 +93,7 @@ export async function gitSummary(root: string): Promise<GitSummary> {
     root
   };
   try {
-    const git = simpleGit(root);
+    const git = createGit(root);
     const isRepo = await git.checkIsRepo();
     if (!isRepo) return base;
     const [status, branch, remotes] = await Promise.all([git.status(), git.branch(), git.getRemotes(true)]);
@@ -90,13 +121,13 @@ export async function gitSummary(root: string): Promise<GitSummary> {
       root
     };
   } catch (error) {
-    return { ...base, error: error instanceof Error ? error.message : String(error) };
+    return { ...base, error: scrubError(error).message };
   }
 }
 
 export async function gitDiff(root: string, file?: string): Promise<string> {
   assertProject(root);
-  const git = simpleGit(root);
+  const git = createGit(root);
   if (!(await git.checkIsRepo())) throw new Error('This folder is not a Git repository yet.');
   const args = ['--no-color', '--unified=3'];
   if (file) args.push('--', file);
@@ -121,7 +152,7 @@ export async function gitDiff(root: string, file?: string): Promise<string> {
 
 export async function gitCommit(root: string, message: string): Promise<GitCommitResult> {
   assertProject(root);
-  const git = simpleGit(root);
+  const git = createGit(root);
   if (!(await git.checkIsRepo())) throw new Error('This folder is not a Git repository. Initialize Git first.');
   const status = await git.status();
   if (!status.files.length) throw new Error('There are no changes to commit.');
@@ -134,16 +165,20 @@ export async function gitCommit(root: string, message: string): Promise<GitCommi
     );
   }
   const cleanMessage = message.trim() || 'Changes from DARKI Code Studio';
-  await ensureIdentity(git);
-  await git.add(['-A']);
-  const result = await git.commit(cleanMessage);
-  const branch = (await git.branch()).current;
-  return {
-    commit: result.commit,
-    summary: `${result.summary.changes} change(s), ${result.summary.insertions} insertion(s), ${result.summary.deletions} deletion(s)`,
-    branch,
-    message: cleanMessage
-  };
+  try {
+    await ensureIdentity(git);
+    await git.add(['-A']);
+    const result = await git.commit(cleanMessage);
+    const branch = (await git.branch()).current;
+    return {
+      commit: result.commit,
+      summary: `${result.summary.changes} change(s), ${result.summary.insertions} insertion(s), ${result.summary.deletions} deletion(s)`,
+      branch,
+      message: cleanMessage
+    };
+  } catch (error) {
+    throw scrubError(error);
+  }
 }
 
 async function ensureIdentity(git: SimpleGit) {
@@ -164,41 +199,43 @@ async function ensureIdentity(git: SimpleGit) {
   }
 }
 
-function authenticatedUrl(url: string) {
-  const token = getSecret('githubToken');
-  if (!token || !/^https:\/\/github\.com\//i.test(url)) return url;
-  return url.replace(/^https:\/\/(?:[^@/]+@)?github\.com\//i, 'https://' + encodeURIComponent(token) + '@github.com/');
-}
-
 export async function gitPush(root: string): Promise<string> {
   assertProject(root);
-  const git = simpleGit(root);
-  if (!(await git.checkIsRepo())) throw new Error('This folder is not a Git repository.');
   const summary = await gitSummary(root);
+  if (!summary.isRepo) throw new Error('This folder is not a Git repository.');
   if (!summary.clean) throw new Error('Commit your changes before pushing (or use Commit & Push).');
   if (!summary.remotes.length) throw new Error('No Git remote is configured. Add an origin remote or publish to GitHub first.');
   if (!summary.branch || summary.branch.startsWith('HEAD')) throw new Error('Checkout a branch before pushing.');
   const remote = summary.remotes.find(item => item.name === 'origin') || summary.remotes[0];
-  const pushUrl = authenticatedUrl(remote.pushUrl || remote.url);
-  await git.push(pushUrl, summary.branch, ['--set-upstream']);
-  return `Pushed ${summary.branch} to ${remote.name}.`;
+  const cleanPushUrl = sanitizeRemote(remote.pushUrl || remote.url);
+  const git = createGit(root, cleanPushUrl);
+  try {
+    await git.push(cleanPushUrl, summary.branch, ['--set-upstream']);
+    return `Pushed ${summary.branch} to ${remote.name}.`;
+  } catch (error) {
+    throw scrubError(error);
+  }
 }
 
 export async function gitPull(root: string): Promise<string> {
   assertProject(root);
-  const git = simpleGit(root);
-  if (!(await git.checkIsRepo())) throw new Error('This folder is not a Git repository.');
   const summary = await gitSummary(root);
+  if (!summary.isRepo) throw new Error('This folder is not a Git repository.');
   if (!summary.remotes.length) throw new Error('No Git remote is configured.');
   const remote = summary.remotes.find(item => item.name === 'origin') || summary.remotes[0];
-  const pullUrl = authenticatedUrl(remote.url);
-  const result = await git.pull(pullUrl, summary.branch);
-  return `Pulled ${remote.name}/${summary.branch}. ${result.summary.changes} change(s), ${result.summary.insertions} insertion(s), ${result.summary.deletions} deletion(s).`;
+  const cleanPullUrl = sanitizeRemote(remote.url);
+  const git = createGit(root, cleanPullUrl);
+  try {
+    const result = await git.pull(cleanPullUrl, summary.branch);
+    return `Pulled ${remote.name}/${summary.branch}. ${result.summary.changes} change(s), ${result.summary.insertions} insertion(s), ${result.summary.deletions} deletion(s).`;
+  } catch (error) {
+    throw scrubError(error);
+  }
 }
 
 export async function gitBranches(root: string) {
   assertProject(root);
-  const git = simpleGit(root);
+  const git = createGit(root);
   if (!(await git.checkIsRepo())) return { current: '', local: [], remote: [] };
   const [local, remote] = await Promise.all([git.branchLocal(), git.branch(['-r']).catch(() => ({ all: [] }))]);
   return {
@@ -210,11 +247,15 @@ export async function gitBranches(root: string) {
 
 export async function gitCheckout(root: string, branch: string) {
   assertProject(root);
-  const git = simpleGit(root);
+  const git = createGit(root);
   const status = await git.status();
   if (!status.isClean()) throw new Error('Commit or stash your changes before switching branches.');
-  await git.checkout(branch);
-  return `Switched to ${branch}.`;
+  try {
+    await git.checkout(branch);
+    return `Switched to ${branch}.`;
+  } catch (error) {
+    throw scrubError(error);
+  }
 }
 
 export async function gitCreateBranch(root: string, branch: string) {
@@ -224,14 +265,18 @@ export async function gitCreateBranch(root: string, branch: string) {
   if (!/^[A-Za-z0-9._/-]+$/.test(clean) || clean.startsWith('-') || clean.endsWith('/')) {
     throw new Error('Enter a valid branch name.');
   }
-  const git = simpleGit(root);
-  await git.checkoutLocalBranch(clean);
-  return `Created and switched to ${clean}.`;
+  const git = createGit(root);
+  try {
+    await git.checkoutLocalBranch(clean);
+    return `Created and switched to ${clean}.`;
+  } catch (error) {
+    throw scrubError(error);
+  }
 }
 
 export async function gitInit(root: string) {
   assertProject(root);
-  const git = simpleGit(root);
+  const git = createGit(root);
   if (await git.checkIsRepo()) return 'This folder is already a Git repository.';
   await git.init();
   await ensureGitignore(root);
@@ -262,10 +307,27 @@ async function ensureGitignore(root: string) {
 }
 
 export async function gitClone(url: string, destination: string) {
-  const target = url.trim();
+  const target = sanitizeRemote(url.trim());
   if (!/^https:\/\/|^git@|^ssh:\/\//i.test(target)) throw new Error('Enter a valid Git repository URL.');
-  const cloneUrl = authenticatedUrl(target);
   await fs.mkdir(path.dirname(destination), { recursive: true });
-  await simpleGit().clone(cloneUrl, destination);
-  return destination;
+  const git = createGit(undefined, target);
+  try {
+    await git.clone(target, destination);
+    return destination;
+  } catch (error) {
+    throw scrubError(error);
+  }
+}
+
+export async function gitSetOriginRemote(root: string, remoteUrl: string) {
+  assertProject(root);
+  const cleanUrl = sanitizeRemote(remoteUrl.trim());
+  const git = createGit(root);
+  const remotes = await git.getRemotes(true);
+  const origin = remotes.find(remote => remote.name === 'origin');
+  if (origin) {
+    await git.remote(['set-url', 'origin', cleanUrl]);
+  } else {
+    await git.addRemote('origin', cleanUrl);
+  }
 }

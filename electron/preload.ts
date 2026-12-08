@@ -25,6 +25,7 @@ export type PublicSettings = {
   editorWordWrap: boolean;
   temperature: number;
   recentProjects: string[];
+  trustedWorkspaces: string[];
   lastProjectRoot: string | null;
   githubLogin: string | null;
   hasGeminiKey: boolean;
@@ -47,7 +48,6 @@ export type ProviderTestResult = {
 };
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 export type ChatRequest = {
-  root: string;
   requestId: string;
   provider: Provider;
   model: string;
@@ -147,53 +147,49 @@ const api = {
   openFolder: () => ipcRenderer.invoke('project:open') as Promise<string | null>,
   openRecent: (root: string) => ipcRenderer.invoke('project:openRecent', root) as Promise<string>,
   validateProject: (root: string) => ipcRenderer.invoke('project:validate', root) as Promise<boolean>,
+  trustWorkspace: () => ipcRenderer.invoke('project:trust') as Promise<PublicSettings>,
+  untrustWorkspace: () => ipcRenderer.invoke('project:untrust') as Promise<PublicSettings>,
   chooseProjectParent: () => ipcRenderer.invoke('project:parent') as Promise<string | null>,
   createProject: (parent: string, name: string, template: 'react' | 'static' | 'node' | 'blank' = 'react') =>
     ipcRenderer.invoke('project:create', parent, name, template) as Promise<string>,
   cloneProject: (url: string) => ipcRenderer.invoke('project:clone', url) as Promise<string | null>,
 
-  listFiles: (root: string) => ipcRenderer.invoke('fs:list', root) as Promise<TreeEntry[]>,
-  readFile: (root: string, relativePath: string) =>
-    ipcRenderer.invoke('fs:read', root, relativePath) as Promise<string>,
-  writeFile: (root: string, relativePath: string, content: string) =>
-    ipcRenderer.invoke('fs:write', root, relativePath, content) as Promise<void>,
+  listFiles: () => ipcRenderer.invoke('fs:list') as Promise<TreeEntry[]>,
+  readFile: (relativePath: string) => ipcRenderer.invoke('fs:read', relativePath) as Promise<string>,
+  writeFile: (relativePath: string, content: string) =>
+    ipcRenderer.invoke('fs:write', relativePath, content) as Promise<void>,
   createItem: (
-    root: string,
     relativePath: string,
     type: 'file' | 'directory',
     content?: string,
     overwrite = false
-  ) => ipcRenderer.invoke('fs:create', root, relativePath, type, content, overwrite) as Promise<void>,
-  deleteItem: (root: string, relativePath: string) =>
-    ipcRenderer.invoke('fs:delete', root, relativePath) as Promise<void>,
-  renameItem: (root: string, from: string, to: string) =>
-    ipcRenderer.invoke('fs:rename', root, from, to) as Promise<void>,
-  searchFiles: (root: string, query: string, limit = 100) =>
-    ipcRenderer.invoke('fs:search', root, query, limit) as Promise<SearchMatch[]>,
-  undoLast: (root: string) => ipcRenderer.invoke('undo:last', root) as Promise<string>,
+  ) => ipcRenderer.invoke('fs:create', relativePath, type, content, overwrite) as Promise<void>,
+  deleteItem: (relativePath: string) => ipcRenderer.invoke('fs:delete', relativePath) as Promise<void>,
+  renameItem: (from: string, to: string) => ipcRenderer.invoke('fs:rename', from, to) as Promise<void>,
+  searchFiles: (query: string, limit = 100) =>
+    ipcRenderer.invoke('fs:search', query, limit) as Promise<SearchMatch[]>,
+  undoLast: () => ipcRenderer.invoke('undo:last') as Promise<string>,
 
-  gitSummary: (root: string) => ipcRenderer.invoke('git:summary', root) as Promise<GitSummary>,
-  gitDiff: (root: string, file?: string) => ipcRenderer.invoke('git:diff', root, file) as Promise<string>,
-  gitCommit: (root: string, message: string) =>
-    ipcRenderer.invoke('git:commit', root, message) as Promise<{
+  gitSummary: () => ipcRenderer.invoke('git:summary') as Promise<GitSummary>,
+  gitDiff: (file?: string) => ipcRenderer.invoke('git:diff', file) as Promise<string>,
+  gitCommit: (message: string) =>
+    ipcRenderer.invoke('git:commit', message) as Promise<{
       commit: string;
       summary: string;
       branch: string;
       message: string;
     }>,
-  gitPush: (root: string) => ipcRenderer.invoke('git:push', root) as Promise<string>,
-  gitPull: (root: string) => ipcRenderer.invoke('git:pull', root) as Promise<string>,
-  gitBranches: (root: string) =>
-    ipcRenderer.invoke('git:branches', root) as Promise<{ current: string; local: string[]; remote: string[] }>,
-  gitCheckout: (root: string, branch: string) =>
-    ipcRenderer.invoke('git:checkout', root, branch) as Promise<string>,
-  gitCreateBranch: (root: string, branch: string) =>
-    ipcRenderer.invoke('git:createBranch', root, branch) as Promise<string>,
-  gitInit: (root: string) => ipcRenderer.invoke('git:init', root) as Promise<string>,
+  gitPush: () => ipcRenderer.invoke('git:push') as Promise<string>,
+  gitPull: () => ipcRenderer.invoke('git:pull') as Promise<string>,
+  gitBranches: () =>
+    ipcRenderer.invoke('git:branches') as Promise<{ current: string; local: string[]; remote: string[] }>,
+  gitCheckout: (branch: string) => ipcRenderer.invoke('git:checkout', branch) as Promise<string>,
+  gitCreateBranch: (branch: string) => ipcRenderer.invoke('git:createBranch', branch) as Promise<string>,
+  gitInit: () => ipcRenderer.invoke('git:init') as Promise<string>,
 
   githubVerify: () => ipcRenderer.invoke('github:verify') as Promise<GithubUser>,
   githubRepos: () => ipcRenderer.invoke('github:repos') as Promise<GithubRepo[]>,
-  githubCreate: (input: { root?: string | null; name: string; description?: string; private?: boolean }) =>
+  githubCreate: (input: { includeProject?: boolean; name: string; description?: string; private?: boolean }) =>
     ipcRenderer.invoke('github:create', input) as Promise<PublishResult>,
   githubPullRequest: (input: {
     owner: string;
@@ -208,17 +204,16 @@ const api = {
       Array<{ number: number; title: string; state: string; html_url: string; user?: { login?: string } }>
     >,
 
-  startStaticPreview: (root: string) => ipcRenderer.invoke('preview:startStatic', root) as Promise<string>,
+  startStaticPreview: () => ipcRenderer.invoke('preview:startStatic') as Promise<string>,
   stopStaticPreview: () => ipcRenderer.invoke('preview:stopStatic') as Promise<void>,
   previewStatus: () => ipcRenderer.invoke('preview:status') as Promise<{ url: string | null; root: string | null }>,
-  startDevServer: (root: string) =>
-    ipcRenderer.invoke('dev:start', root) as Promise<{ url: string; command: string }>,
+  startDevServer: () => ipcRenderer.invoke('dev:start') as Promise<{ url: string; command: string }>,
   stopDevServer: () => ipcRenderer.invoke('dev:stop') as Promise<boolean>,
   devStatus: () => ipcRenderer.invoke('dev:status') as Promise<DevServerStatus>,
   onDevOutput: (callback: (payload: { chunk: string }) => void) => subscribe('dev:output', callback),
 
-  runCommand: (root: string, command: string, requestId: string) =>
-    ipcRenderer.invoke('command:run', root, command, requestId) as Promise<{
+  runCommand: (command: string, requestId: string) =>
+    ipcRenderer.invoke('command:run', command, requestId) as Promise<{
       code: number | null;
       output: string;
       timedOut: boolean;

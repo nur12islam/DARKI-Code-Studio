@@ -3,7 +3,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
-import { assertProject, BLOCKED_PREVIEW_DIRECTORIES, isSensitiveFile, killProcessTree } from './security';
+import {
+  assertProject,
+  BLOCKED_PREVIEW_DIRECTORIES,
+  isInsideRoot,
+  isSensitiveFile,
+  killProcessTree,
+  safeTarget
+} from './security';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -55,55 +62,114 @@ export function stopStaticServer() {
   staticUrl = null;
 }
 
+function isAllowedHost(hostHeader: string | undefined, port: number): boolean {
+  if (!hostHeader) return false;
+  const host = hostHeader.trim().toLowerCase();
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+}
+
+async function resolveSafeRegularFile(realRoot: string, candidate: string): Promise<string | null> {
+  if (!isInsideRoot(realRoot, candidate)) return null;
+  const lstat = await fs.lstat(candidate).catch(() => null);
+  if (!lstat || lstat.isSymbolicLink() || !lstat.isFile()) return null;
+  const realFile = await fs.realpath(candidate).catch(() => null);
+  if (!realFile || !isInsideRoot(realRoot, realFile)) return null;
+  return realFile;
+}
+
+async function resolvePreviewFile(realRoot: string, relativePath: string): Promise<{ status: number; filePath?: string; message?: string }> {
+  const cleanRel = relativePath.replace(/\\/g, '/').replace(/^\/+/, '') || 'index.html';
+  const segments = cleanRel.split('/').filter(Boolean);
+  if (segments.some(segment => BLOCKED_PREVIEW_DIRECTORIES.has(segment.toLowerCase()))) {
+    return { status: 404, message: 'Not found' };
+  }
+  if (isSensitiveFile(cleanRel)) {
+    return { status: 403, message: 'Blocked' };
+  }
+
+  let target: string;
+  try {
+    target = safeTarget(realRoot, cleanRel);
+  } catch {
+    return { status: 403, message: 'Blocked' };
+  }
+
+  // Reject any intermediate symlink in the requested path.
+  const relParts = path.relative(realRoot, target).split(path.sep).filter(Boolean);
+  let walkCur = realRoot;
+  for (const part of relParts) {
+    walkCur = path.join(walkCur, part);
+    const segStat = await fs.lstat(walkCur).catch(() => null);
+    if (!segStat) break;
+    if (segStat.isSymbolicLink()) return { status: 403, message: 'Blocked' };
+  }
+
+  const lstat = await fs.lstat(target).catch(() => null);
+  if (lstat?.isSymbolicLink()) return { status: 403, message: 'Blocked' };
+
+  if (lstat?.isDirectory()) {
+    const indexFile = await resolveSafeRegularFile(realRoot, path.join(target, 'index.html'));
+    if (indexFile) return { status: 200, filePath: indexFile };
+  }
+
+  const regular = await resolveSafeRegularFile(realRoot, target);
+  if (regular) return { status: 200, filePath: regular };
+
+  // Single-page apps: fallback to index.html for extension-less route requests.
+  if (!path.extname(cleanRel)) {
+    const spaFallback = await resolveSafeRegularFile(realRoot, path.join(realRoot, 'index.html'));
+    if (spaFallback) return { status: 200, filePath: spaFallback };
+  }
+
+  return { status: 404, message: 'File not found: ' + cleanRel };
+}
+
 export async function startStaticServer(root: string): Promise<string> {
   assertProject(root);
   const resolvedRoot = path.resolve(root);
+  const realRoot = await fs.realpath(resolvedRoot);
   if (staticServer && staticRoot === resolvedRoot && staticUrl) return staticUrl;
   stopStaticServer();
 
+  let boundPort = 0;
+
   const server = http.createServer(async (request, response) => {
     try {
-      const requestUrl = new URL(request.url || '/', 'http://127.0.0.1');
-      let relative = decodeURIComponent(requestUrl.pathname).replace(/^\/+/, '');
-      if (!relative) relative = 'index.html';
-      const firstSegment = relative.split('/')[0];
-      if (BLOCKED_PREVIEW_DIRECTORIES.has(firstSegment)) {
-        response.writeHead(404).end('Not found');
+      if (!isAllowedHost(request.headers.host, boundPort)) {
+        response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Forbidden');
         return;
       }
-      if (isSensitiveFile(relative)) {
-        response.writeHead(403).end('Blocked');
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        response.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Method not allowed');
         return;
       }
-      let target = path.resolve(resolvedRoot, relative);
-      if (target !== resolvedRoot && !target.startsWith(resolvedRoot + path.sep)) {
-        response.writeHead(403).end('Blocked');
+
+      const requestUrl = new URL(request.url || '/', `http://127.0.0.1:${boundPort}`);
+      let relative: string;
+      try {
+        relative = decodeURIComponent(requestUrl.pathname).replace(/^\/+/, '');
+      } catch {
+        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Bad request');
         return;
       }
-      let stat = await fs.stat(target).catch(() => null);
-      if (stat?.isDirectory()) {
-        target = path.join(target, 'index.html');
-        stat = await fs.stat(target).catch(() => null);
-      }
-      if (!stat?.isFile()) {
-        // Single-page apps: use index.html for extension-less route requests.
-        if (!path.extname(relative)) {
-          target = path.join(resolvedRoot, 'index.html');
-          stat = await fs.stat(target).catch(() => null);
-        }
-      }
-      if (!stat?.isFile()) {
-        response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('File not found: ' + relative);
+
+      const resolved = await resolvePreviewFile(realRoot, relative);
+      if (resolved.status !== 200 || !resolved.filePath) {
+        response.writeHead(resolved.status, { 'Content-Type': 'text/plain; charset=utf-8' }).end(resolved.message || 'Not found');
         return;
       }
-      const extension = path.extname(target).toLowerCase();
+
+      const extension = path.extname(resolved.filePath).toLowerCase();
       response.writeHead(200, {
         'Content-Type': MIME[extension] || 'application/octet-stream',
         'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff',
-        'Access-Control-Allow-Origin': '*'
+        'X-Content-Type-Options': 'nosniff'
       });
-      response.end(await fs.readFile(target));
+      if (request.method === 'HEAD') {
+        response.end();
+        return;
+      }
+      response.end(await fs.readFile(resolved.filePath));
     } catch (error) {
       response.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end(String(error));
     }
@@ -118,6 +184,7 @@ export async function startStaticServer(root: string): Promise<string> {
     server.close();
     throw new Error('Could not determine the preview server port.');
   }
+  boundPort = address.port;
   staticServer = server;
   staticRoot = resolvedRoot;
   staticUrl = `http://127.0.0.1:${address.port}/`;
@@ -157,9 +224,9 @@ export function getDevServerStatus(): DevServerStatus {
   };
 }
 
-async function detectCommand(root: string) {
+export async function detectDevCommand(root: string) {
   const packageFile = path.join(root, 'package.json');
-  let scripts: Record<string, string> = {};
+  let scripts: Record<string, string>;
   try {
     scripts = (JSON.parse(await fs.readFile(packageFile, 'utf8')) as { scripts?: Record<string, string> }).scripts || {};
   } catch {
@@ -169,6 +236,7 @@ async function detectCommand(root: string) {
     throw new Error('No “dev”, “start” or “serve” script found in package.json.');
   }
   const script = scripts.dev ? 'dev' : scripts.start ? 'start' : 'serve';
+  const scriptBody = String(scripts[script] || '');
   const exists = async (file: string) => fs.stat(path.join(root, file)).then(() => true).catch(() => false);
   const manager = (await exists('pnpm-lock.yaml'))
     ? 'pnpm'
@@ -177,7 +245,7 @@ async function detectCommand(root: string) {
       : (await exists('bun.lockb')) || (await exists('bun.lock'))
         ? 'bun'
         : 'npm';
-  return { command: `${manager} run ${script}`, script };
+  return { command: `${manager} run ${script}`, script, scriptBody };
 }
 
 function stripAnsi(text: string) {
@@ -187,7 +255,7 @@ function stripAnsi(text: string) {
 export async function startDevServer(root: string): Promise<{ url: string; command: string }> {
   assertProject(root);
   stopDevServer();
-  const { command } = await detectCommand(root);
+  const { command } = await detectDevCommand(root);
   const child = spawn(command, [], {
     cwd: root,
     shell: true,

@@ -37,6 +37,14 @@ export function PreviewPanel({ onOpenSettings }: { onOpenSettings: () => void })
   const patch = useStudio(state => state.patch);
   const showToast = useStudio(state => state.showToast);
   const log = useStudio(state => state.log);
+  const settings = useStudio(state => state.settings);
+  const setSettings = useStudio(state => state.setSettings);
+  const isTrusted = Boolean(
+    root &&
+      settings?.trustedWorkspaces?.some(
+        item => item.replace(/\\/g, '/').toLowerCase() === root.replace(/\\/g, '/').toLowerCase()
+      )
+  );
 
 
   const [tab, setTab] = useState<'static' | 'dev'>('static');
@@ -121,7 +129,7 @@ export function PreviewPanel({ onOpenSettings }: { onOpenSettings: () => void })
     setLoading('static');
     setError(null);
     try {
-      const nextBase = await window.studio.startStaticPreview(root);
+      const nextBase = await window.studio.startStaticPreview();
       setBaseUrl(nextBase);
       setUrl(withEntry(nextBase, entry));
       setTab('static');
@@ -139,11 +147,12 @@ export function PreviewPanel({ onOpenSettings }: { onOpenSettings: () => void })
     setLoading('dev');
     setError(null);
     try {
-      const result = await window.studio.startDevServer(root);
+      const result = await window.studio.startDevServer();
       setUrl(result.url);
       setTab('dev');
-      const status = await window.studio.devStatus();
+      const [status, snapshot] = await Promise.all([window.studio.devStatus(), window.studio.getSettings()]);
       setDev(status);
+      setSettings(snapshot);
       log(`Dev server started with “${result.command}”`, 'success');
     } catch (reason) {
       setError(String(reason));
@@ -392,7 +401,9 @@ export function PreviewPanel({ onOpenSettings }: { onOpenSettings: () => void })
             </button>
             {tab === 'dev' && (
               <small>
-                Detects npm, pnpm, yarn or bun from the lockfile. Stop it any time with the Stop button.
+                {isTrusted
+                  ? 'Trusted workspace · detects npm, pnpm, yarn or bun from the lockfile.'
+                  : 'Untrusted workspace · starting the dev server will prompt for workspace trust first.'}
               </small>
             )}
           </div>
