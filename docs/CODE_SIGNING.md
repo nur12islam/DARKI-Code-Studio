@@ -42,7 +42,7 @@ If more maintainers join, this table and the SignPath roles are updated before a
 
 ## One-time setup (maintainer)
 
-1. Apply at <https://signpath.org/apply> with the repository URL, download page (GitHub Releases) and a project description.
+1. Apply at <https://signpath.org/apply> with the repository URL, download page (GitHub Releases), live demo (<https://cs.darki.online>) and a project description. Prepared answers: `docs/signpath/application.md`.
 2. After acceptance, create an organization, a project and a `release-signing` policy in SignPath.
 3. Create two artifact configurations and paste the XML from:
    - `docs/signpath/app-executable.xml` → slug `darki-app`

@@ -1,0 +1,56 @@
+# SignPath Foundation application — prepared answers
+
+Reference copy for <https://signpath.org/apply>. Do not invent coverage, users or
+download numbers. Personal fields (legal name, monitored email) are entered only
+by the maintainer.
+
+## Tagline
+
+An open-source Windows AI coding workspace with visible, approval-gated agent actions.
+
+## Description
+
+DARKI Code Studio is an open-source Windows desktop workspace, maintained by
+DARKI (N.I), that brings an AI coding agent into a developer's real project. The
+agent can inspect files, propose exact diffs, run checks and help publish to
+GitHub, with its actions surfaced through reviewable diffs and approval prompts.
+Protected repository paths and secret files stay blocked even in auto-edit mode,
+and credentials are protected with OS-level encryption. The project is
+MIT-licensed and built for developers who want practical AI assistance without
+giving up control of their code.
+
+## Reputation
+
+DARKI Code Studio is a newly released, independently maintained open-source
+project, so it does not yet have press coverage or large download numbers. The
+trust case is transparency and reproducible builds:
+
+- Complete MIT-licensed source and history: <https://github.com/nur12islam/DARKI-Code-Studio>
+- Every Windows binary is built from that source by GitHub Actions (lint, unit
+  tests, production build, packaging): <https://github.com/nur12islam/DARKI-Code-Studio/actions>
+- Releases with SHA-256 digests: <https://github.com/nur12islam/DARKI-Code-Studio/releases>
+- Security model and code-signing policy: <https://github.com/nur12islam/DARKI-Code-Studio/blob/main/docs/CODE_SIGNING.md>
+- Live browser demo of the same UI: <https://cs.darki.online>
+
+## Maintainer type
+
+Individual.
+
+## Build system
+
+GitHub Actions (`windows-latest`). Builds run from source on every push and tag:
+`npm ci`, ESLint, unit tests, production build, then electron-builder packages
+the NSIS installer. Tagged builds publish to GitHub Releases. Signing details:
+<https://github.com/nur12islam/DARKI-Code-Studio/blob/main/docs/CODE_SIGNING.md>
+
+## Primary discovery channel
+
+Recommended by the OpenCode AI coding assistant while researching code-signing
+options for a Windows app blocked by Smart App Control.
+
+## Remaining personal fields
+
+- First name — maintainer's legal first name.
+- Last name — maintainer's legal last name.
+- Email — a mailbox the maintainer actually monitors (not the GitHub noreply
+  address used on commits).
