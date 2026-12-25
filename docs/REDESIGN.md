@@ -85,3 +85,6 @@ Turn the app from a demo shell into a focused desktop coding agent:
 ## Status (v0.2.0)
 
 All four phases shipped: backend IPC modules, the full redesigned shell, the browser mock bridge and a passing production build. The v0.2 QA pass verified explorer ordering, search-to-editor jumps, settings flows (provider keys, GitHub token, about), chat approvals (allow and deny), preview start/stop, source-control commit and the project web demo deployable as a static build (`dist/`) for Cloudflare Pages.
+
+
+**Current browser workspace:** the earlier mock demo has been superseded by a real local-file browser workspace. The desktop application still provides the full IDE and agent integration. No sample project is automatically loaded.

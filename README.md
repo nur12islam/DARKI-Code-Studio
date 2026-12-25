@@ -1,12 +1,16 @@
 # DARKI Code Studio
 
+[![Windows build](https://github.com/nur12islam/DARKI-Code-Studio/actions/workflows/windows-build.yml/badge.svg)](https://github.com/nur12islam/DARKI-Code-Studio/actions/workflows/windows-build.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A Windows-first desktop AI coding workspace built with Electron, React, TypeScript, Vite, Monaco Editor, Zustand, simple-git and Google Gemini (`gemini-3.8-flash` by default, with optional OpenRouter). Published by **DARKI (N.I)**.
 
 v0.2 rebuilds the entire interface on a cohesive "Obsidian" design system: activity bar, workspace explorer, command palette, agent chat with approval cards, source control, GitHub panel, Monaco editor, terminal and a live preview — all wired to a single zustand store. The architecture notes live in [`docs/REDESIGN.md`](docs/REDESIGN.md).
 
 ![DARKI Code Studio](docs/screenshots/demo.png)
 
-**Try it in the browser:** https://cs.darki.online
+**[Download releases](https://github.com/nur12islam/DARKI-Code-Studio/releases)** · **[Open the browser workspace](https://cs.darki.online)** · **[Report a bug](https://github.com/nur12islam/DARKI-Code-Studio/issues/new/choose)**
+
+The browser workspace opens files you explicitly select and allows you to edit and download a local copy. The AI agent, Git, native filesystem writes and shell commands run in the Windows desktop application. This project is early-stage; verify a release's signature and test with a disposable project before opening important code.
 
 ## What ships in v0.2
 
@@ -22,34 +26,27 @@ v0.2 rebuilds the entire interface on a cohesive "Obsidian" design system: activ
 - **Settings** — providers & model discovery, agent behaviour (fallbacks, temperature, approval mode), editor preferences, Git & GitHub token management and an About section with security notes.
 - **Security** — encrypted credential storage via Electron safeStorage (plaintext storage refused), path/traversal/symlink validation, secret-file checks before AI commits, prompt-injection hardening guidance, no secrets ever returned to the renderer.
 
-## Web version (browser demo)
+## Browser workspace
 
-The same UI runs in the browser without Electron. When `window.studio` is absent, a **mock bridge** (`src/lib/mockStudio.ts`) auto-installs with a small demo project, demo chat/approval flow and a simulated terminal and preview.
+Open https://cs.darki.online to choose a real local project folder. Browse and search supported text filenames, read or edit a selected file, and download an edited copy. Files stay in the browser session; no fake projects, simulated agent responses, provider keys or background uploads. The original files are not modified.
 
-**Live demo: https://cs.darki.online** (Cloudflare Pages).
+The native desktop app is required for AI agents, Git, terminals and preview servers.
 
-Build and deploy the web demo:
-
-```bash
-npm run build      # outputs the static site to dist/
-npm run deploy:web # builds and deploys dist/ to Cloudflare Pages
-```
-
-Everything is client-side: no provider keys, no filesystem access — the demo is purely that, a demo.
+Build the lightweight browser workspace with npm run build:web, then npx vite preview.
 
 ### Deploying to Cloudflare Pages
 
-The demo runs on the Cloudflare Pages project `darki-code-studio` with the custom domain **https://cs.darki.online**. Redeploy with:
+The browser workspace runs on the Cloudflare Pages project `darki-code-studio` with the custom domain **https://cs.darki.online**. Redeploy with:
 
 ```bash
-npm run build
+npm run build:web
 npx wrangler pages deploy dist --project-name darki-code-studio --branch main
 ```
 
 `wrangler login` is required once. To let Cloudflare build from GitHub instead, connect the repository in the Pages dashboard and use these settings:
 
 - **Framework preset**: Vite (or set manually — see below)
-- **Build command**: `npm run build`
+- **Build command**: `npm run build:web`
 - **Build output directory**: `dist`
 - **Node version**: 22 or newer (set `NODE_VERSION=22` in the Pages environment variables)
 - **Optional but recommended**: `ELECTRON_SKIP_BINARY_DOWNLOAD=1` — the Pages build only needs the renderer bundle, so this skips Electron's ~100 MB binary download
@@ -88,20 +85,20 @@ Pushing a `v*` tag (for example `git tag v0.2.1 && git push origin v0.2.1`) runs
 
 ### Code signing
 
-Release installers are signed through [SignPath.io](https://signpath.io) with a certificate from the [SignPath Foundation](https://signpath.org). The workflow signs the app executable first, rebuilds the installer around it, then signs the installer — a signed installer containing an unsigned executable would still be blocked.
+The release workflow supports signing through [SignPath.io](https://signpath.io) with a certificate from the [SignPath Foundation](https://signpath.org), once the project is approved and configured. The workflow signs the app executable first, rebuilds the installer around it, then signs the installer — a signed installer containing an unsigned executable would still be blocked.
 
 Windows shows **SignPath Foundation** as the Authenticode publisher because the Foundation owns the free open-source certificate. The app itself is published by **DARKI (N.I)**, which is used in the installer metadata, copyright and About screen.
 
-Signing activates automatically on the next `v*` tag once the repository variables listed in [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) are configured; until then, releases are unsigned.
+Signing is enabled for tagged builds once the repository settings in [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) are configured. The improved pipeline publishes a tagged build as stable only when the installer has a valid signature and the tag is not a prerelease. Every newly published installer includes an SHA-256 manifest and a signature-status file; older releases may not have these. Unsigned builds may be blocked and are for evaluation only.
 
 ### Smart App Control
 
-Windows 11 Smart App Control in enforcement mode blocks unsigned installers and executables, and has no per-app allow list. Use a signed release, or run the web demo. See [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) for verification commands and details.
+Windows 11 Smart App Control in enforcement mode blocks unsigned installers and executables, and has no per-app allow list. Use a signed release, or use the browser workspace. See [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) for verification commands and details.
 
 ## Build the web version
 
 ```bash
-npm run build
+npm run build:web
 npx vite preview   # local preview of dist/
 ```
 
@@ -128,8 +125,8 @@ Keys are encrypted with the OS credential store and are never returned to the re
 
 ## Known limitations
 
-Early-stage software: preview console capture, full clone/pull conflict handling, undo history across restarts and full Electron E2E tests are still open. The web demo cannot access real files or providers.
+Early-stage software: preview console capture, full clone/pull conflict handling, undo history across restarts and full Electron E2E tests are still open. The browser workspace cannot access AI providers or run native commands.
 
 ## License
 
-Licensed under the [MIT License](LICENSE). Contributions and focused bug reports are welcome.
+Licensed under the [MIT License](LICENSE). See [Contributing](CONTRIBUTING.md), [Security policy](SECURITY.md) and [Changelog](CHANGELOG.md).

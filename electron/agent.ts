@@ -1,20 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-  assertSafePath,
   createProjectItem,
-  deleteProjectItem,
   isProtectedRepoPath,
   isSensitiveFile,
-  readProjectFile,
   readProjectFileForAgent,
   renameProjectItem,
   runCommand,
+  killProcessTree,
   scrubSecrets,
   searchFiles,
-  walk,
-  writeProjectFile
+  walk
 } from './security';
+import { applyReviewedChange, literalEdit, readEditableSnapshot } from './reviewedEdits';
 import { getAllSecrets, getSetting } from './settings';
 import { gitCommit, gitPush, gitSummary } from './git';
 import { startStaticServer } from './preview';
@@ -239,16 +237,7 @@ export async function undoLastAiChange(root: string) {
   if (isProtectedRepoPath(entry.path)) {
     throw new Error('Modifying .git/ or .github/ paths is blocked.');
   }
-  const target = await assertSafePath(root, entry.path);
-  if (entry.after === null && entry.before !== null) {
-    await writeProjectFile(root, entry.path, entry.before);
-  } else if (entry.before === null) {
-    await fs.unlink(target).catch(() => undefined);
-    const directory = path.dirname(target);
-    if (directory !== path.resolve(root)) await fs.rmdir(directory).catch(() => undefined);
-  } else {
-    await writeProjectFile(root, entry.path, entry.before);
-  }
+  await applyReviewedChange(root, entry.path, entry.after, entry.before);
   undoStack.splice(realIndex, 1);
   return `Undid: ${entry.label} (${entry.path}).`;
 }
@@ -278,10 +267,13 @@ function assertAgentWritablePath(relative: string) {
   }
 }
 
-async function requestApproval(action: ApprovalAction) {
+async function requestApproval(action: ApprovalAction, signal: AbortSignal) {
+  if (signal.aborted) throw new Error('Request cancelled.');
   const mode = approvalMode();
   if (action.kind === 'write' && mode === 'edits') return true;
-  return approvalHandler(action);
+  const approved = await approvalHandler(action);
+  if (signal.aborted) throw new Error('Request cancelled.');
+  return approved;
 }
 
 function describeArgs(name: string, args: Record<string, unknown>) {
@@ -292,7 +284,7 @@ function describeArgs(name: string, args: Record<string, unknown>) {
   return String(args.path || args.from || '');
 }
 
-async function executeTool(root: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+async function executeTool(root: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
   if (name === 'list_files') {
     const files = await walk(root);
     return { text: JSON.stringify(files), status: 'ok' };
@@ -316,13 +308,8 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
     const relative = String(args.path || '');
     const content = String(args.content ?? '');
     assertAgentWritablePath(relative);
-    if (content.length > 2_000_000) throw new Error('File content exceeds the 2 MB limit.');
-    let before: string | null;
-    try {
-      before = await readProjectFile(root, relative);
-    } catch {
-      before = null;
-    }
+    if (Buffer.byteLength(content, 'utf8') > 2_000_000) throw new Error('File content exceeds the 2 MB limit.');
+    const before = await readEditableSnapshot(root, relative);
     const approved = await requestApproval({
       title: before === null ? 'Create ' + relative + '?' : 'Edit ' + relative + '?',
       detail: relative,
@@ -330,9 +317,9 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
       path: relative,
       before,
       after: content
-    });
+    }, signal);
     if (!approved) return { text: 'DENIED by user. Do not retry the same change without revising the plan.', status: 'denied' };
-    await writeProjectFile(root, relative, content);
+    await applyReviewedChange(root, relative, before, content);
     undoStack.push({ root, path: relative, before, after: content, label: before === null ? 'create file' : 'edit file' });
     if (undoStack.length > 50) undoStack.shift();
     return { text: 'Saved ' + relative, status: 'ok' };
@@ -344,45 +331,41 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
     assertAgentWritablePath(relative);
     const find = String(args.find ?? '');
     const replace = String(args.replace ?? '');
-    if (!find) throw new Error('The find text is required.');
-    const before = await readProjectFile(root, relative);
-    const occurrences = before.split(find).length - 1;
-    if (occurrences === 0) throw new Error('The find text was not found in ' + relative + '. Re-read the file and use the exact current content.');
-    const replaceAll = args.replace_all === true;
-    const after = replaceAll ? before.split(find).join(replace) : before.replace(find, replace);
+    const before = await readEditableSnapshot(root, relative);
+    if (before === null) throw new Error('File not found. Re-read the project before editing.');
+    const { after, count } = literalEdit(before, find, replace, args.replace_all === true);
     const approved = await requestApproval({
       title: 'Edit ' + relative + '?',
-      detail: relative + ' — ' + (replaceAll ? occurrences : 1) + ' replacement(s)',
+      detail: relative + ' — ' + count + ' replacement(s)',
       kind: 'write',
       path: relative,
       before,
       after
-    });
+    }, signal);
     if (!approved) return { text: 'DENIED by user.', status: 'denied' };
-    await writeProjectFile(root, relative, after);
+    await applyReviewedChange(root, relative, before, after);
     undoStack.push({ root, path: relative, before, after, label: 'edit file' });
     if (undoStack.length > 50) undoStack.shift();
-    return { text: `Updated ${relative} (${replaceAll ? occurrences : 1} replacement(s)).`, status: 'ok' };
+    return { text: `Updated ${relative} (${count} replacement(s)).`, status: 'ok' };
   }
 
   if (name === 'delete_file') {
     assertWritable();
     const relative = String(args.path || '');
     assertAgentWritablePath(relative);
-    const before = await readProjectFile(root, relative).catch(() => null);
+    const before = await readEditableSnapshot(root, relative);
+    if (before === null) throw new Error('File not found. The agent can only delete existing text files.');
     const approved = await requestApproval({
       title: 'Delete ' + relative + '?',
       detail: relative,
       kind: 'delete',
       path: relative,
       before
-    });
+    }, signal);
     if (!approved) return { text: 'DENIED by user.', status: 'denied' };
-    await deleteProjectItem(root, relative);
-    if (before !== null) {
-      undoStack.push({ root, path: relative, before, after: null, label: 'delete file' });
-      if (undoStack.length > 50) undoStack.shift();
-    }
+    await applyReviewedChange(root, relative, before, null);
+    undoStack.push({ root, path: relative, before, after: null, label: 'delete file' });
+    if (undoStack.length > 50) undoStack.shift();
     return { text: 'Deleted ' + relative, status: 'ok' };
   }
 
@@ -395,8 +378,8 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
     const approved = await requestApproval({
       title: 'Move project item?',
       detail: from + ' → ' + to,
-      kind: 'write'
-    });
+      kind: 'delete'
+    }, signal);
     if (!approved) return { text: 'DENIED by user.', status: 'denied' };
     await renameProjectItem(root, from, to);
     return { text: `Moved ${from} to ${to}.`, status: 'ok' };
@@ -411,7 +394,7 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
       detail: relative,
       kind: 'write',
       path: relative
-    });
+    }, signal);
     if (!approved) return { text: 'DENIED by user.', status: 'denied' };
     await createProjectItem(root, relative, 'directory');
     return { text: 'Created folder ' + relative + '.', status: 'ok' };
@@ -426,9 +409,15 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
       detail: command,
       kind: 'command',
       meta: command
-    });
+    }, signal);
     if (!approved) return { text: 'DENIED by user.', status: 'denied' };
-    const result = await runCommand(root, command, undefined, 180_000).promise;
+    const runner = runCommand(root, command, undefined, 180_000);
+    const cancel = () => killProcessTree(runner.child);
+    signal.addEventListener('abort', cancel, { once: true });
+    if (signal.aborted) cancel();
+    let result;
+    try { result = await runner.promise; } finally { signal.removeEventListener('abort', cancel); }
+    if (signal.aborted) throw new Error('Request cancelled.');
     return {
       text: JSON.stringify({
         exitCode: result.code,
@@ -456,7 +445,7 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
       detail: message,
       kind: 'git',
       meta: status.files.map(file => file.path).join('\n')
-    });
+    }, signal);
     if (!approved) return { text: 'DENIED by user.', status: 'denied' };
     const result = await gitCommit(root, message);
     return { text: JSON.stringify(result), status: 'ok' };
@@ -468,7 +457,7 @@ async function executeTool(root: string, name: string, args: Record<string, unkn
       title: 'Push to the Git remote?',
       detail: 'Publish the current committed branch to its configured remote.',
       kind: 'git'
-    });
+    }, signal);
     if (!approved) return { text: 'DENIED by user.', status: 'denied' };
     const message = await gitPush(root);
     return { text: message, status: 'ok' };
@@ -566,7 +555,7 @@ export async function runAgent(
         const started = Date.now();
         let toolResult: ToolResult;
         try {
-          toolResult = await executeTool(request.root, name, args);
+          toolResult = await executeTool(request.root, name, args, signal);
         } catch (error) {
           toolResult = {
             text: 'Tool error: ' + scrubSecrets(error instanceof Error ? error.message : String(error), getAllSecrets()),

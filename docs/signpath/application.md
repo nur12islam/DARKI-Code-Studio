@@ -45,7 +45,7 @@ trust case is transparency and reproducible builds:
   tests, production build, packaging): <https://github.com/nur12islam/DARKI-Code-Studio/actions>
 - Releases with SHA-256 digests: <https://github.com/nur12islam/DARKI-Code-Studio/releases>
 - Security model and code-signing policy: <https://github.com/nur12islam/DARKI-Code-Studio/blob/main/docs/CODE_SIGNING.md>
-- Live browser demo of the same UI: <https://cs.darki.online>
+- Live browser workspace (local file browsing and editing; desktop-only agent and Git features): <https://cs.darki.online>
 
 ## Maintainer type
 

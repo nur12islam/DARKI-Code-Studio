@@ -178,7 +178,7 @@ export function EditorPane({
               </button>
             );
           })}
-          <button type="button" className="tab-new" onClick={onNewFile} title="New file">
+          <button type="button" className="tab-new" onClick={onNewFile} title="New file" disabled={!root}>
             +
           </button>
         </div>
@@ -287,6 +287,8 @@ function Welcome({
 }) {
   const settings = useStudio(state => state.settings);
   const recent = settings?.recentProjects || [];
+  const root = useStudio(state=>state.root);
+  const connected=Boolean(settings&&(settings.modelProvider==='gemini'?settings.hasGeminiKey:settings.hasOpenRouterKey));
   return (
     <div className="welcome">
       <div className="welcome-glow" />
@@ -299,30 +301,18 @@ function Welcome({
             <Sparkles size={12} /> DESKTOP CODING AGENT
           </span>
         </div>
-        <h1>
-          Build with an agent
-          <br />
-          <span>that sees your code.</span>
-        </h1>
-        <p className="welcome-copy">
-          Open a folder, describe the outcome, and review every change before it lands. DARKI reads files, edits them,
-          runs checks and publishes to GitHub.
-        </p>
-        <div className="welcome-actions">
-          <button type="button" className="btn primary large" onClick={onOpenFolder}>
-            <FolderOpen size={16} /> Open a project
-          </button>
-          <button type="button" className="btn secondary large" onClick={onNewProject}>
-            <FolderPlus size={16} /> New project
-          </button>
-          <button type="button" className="btn secondary large" onClick={onNewFile}>
-            <FilePlus size={16} /> New file
-          </button>
-          <button type="button" className="btn ghost large" onClick={onOpenSettings}>
-            <Settings size={16} /> Configure AI
-          </button>
+        <h1>{root ? 'Choose a file or start a task.' : 'Open your own project.'}</h1>
+        <p className="welcome-copy">{root ? 'Your files are ready. Select a file in Explorer, or give the assistant an outcome and review the proposed changes.' : 'Start from an existing folder or create an empty workspace. No sample projects are loaded automatically.'}</p>
+        <div className="welcome-setup">
+          <div><span className={root?'setup-complete':'setup-number'}>{root?'✓':'1'}</span><div><b>Choose a workspace</b><small>{root ? projectName(root) : 'Open a real folder on this computer.'}</small></div>{!root&&<button className="btn primary" onClick={onOpenFolder}><FolderOpen size={14}/> Open</button>}</div>
+          <div><span className={connected?'setup-complete':'setup-number'}>{connected?'✓':'2'}</span><div><b>Connect an AI provider</b><small>{connected?'Provider configured. Select a model to start.':'Your key stays encrypted in the desktop app.'}</small></div>{!connected&&<button className="btn secondary" onClick={onOpenSettings}><Settings size={14}/> Connect</button>}</div>
+          <div><span className={root&&connected?'setup-complete':'setup-number'}>{root&&connected?'✓':'3'}</span><div><b>Review, then apply</b><small>Start with a read-only plan or approve each edit and command.</small></div><button className="btn secondary" disabled={!root} onClick={()=>useStudio.getState().patch({rightOpen:true,rightTab:'chat'})}><Sparkles size={14}/> Assistant</button></div>
         </div>
-
+        <div className="welcome-actions">
+          {root?<button type="button" className="btn secondary large" onClick={onNewFile}><FilePlus size={16}/> New file</button>:<button type="button" className="btn primary large" onClick={onOpenFolder}><FolderOpen size={16}/> Open project</button>}
+          <button type="button" className="btn secondary large" onClick={onNewProject}><FolderPlus size={16}/> New project</button>
+          <button type="button" className="btn ghost large" onClick={onOpenSettings}><Settings size={16}/> Settings</button>
+        </div>
         {recent.length > 0 && (
           <div className="recent-projects">
             <div className="welcome-section-title">

@@ -14,14 +14,16 @@ Thanks for helping improve DARKI Code Studio!
 Requirements: Windows 10/11, Node.js 22 LTS recommended, and Git for Windows.
 
 ```powershell
-npm install
-npm run dev
+npm ci
+npm run lint
+npm test
 npm run build
+npm run dev
 ```
 
 Before opening a pull request:
 
-1. Run `npm run build`.
+1. Run `npm run lint`, `npm test`, and `npm run build`.
 2. Test the changed behavior manually in the desktop app.
 3. Include reproduction steps and screenshots for UI changes where useful.
 4. Explain security implications and failure modes for changes touching credentials, file access, shell commands, Git, IPC, or network requests.
@@ -33,4 +35,8 @@ Before opening a pull request:
 - Do not claim a test passed unless it was actually run.
 - Be respectful and constructive in reviews.
 
-The project is currently being prepared for open-source publication. Check the repository's license and visibility before redistributing any code or builds.
+## Start here
+
+The browser workspace can open real files selected by the user, but only the Windows desktop app can write directly to project folders, run Git or connect to AI providers. Use a disposable example repository and your own provider key for desktop verification. Never paste the key into an issue.
+
+You can help by reporting a reproducible bug or testing the latest release; contributions are welcome even if you have never contributed to open source. Check the [changelog](CHANGELOG.md) and [security policy](SECURITY.md). The code is MIT-licensed.

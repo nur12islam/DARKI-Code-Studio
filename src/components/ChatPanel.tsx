@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleStop,
   FileCode2,
+  FileDiff,
   History,
   Loader2,
   MessageSquarePlus,
@@ -27,6 +28,8 @@ type Props = {
   onOpenFolder: () => void;
   onOpenSettings: () => void;
   onApplyCode: (code: string, language: string) => void;
+  onReviewChanges: () => void;
+  onRunFinished: () => void;
 };
 
 const SUGGESTIONS = [
@@ -57,7 +60,7 @@ const APPROVAL_MODES: Array<{
   }
 ];
 
-export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) {
+export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode, onReviewChanges, onRunFinished }: Props) {
   const root = useStudio(state => state.root);
   const settings = useStudio(state => state.settings);
   const activePath = useStudio(state => state.activePath);
@@ -99,6 +102,8 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
   const mode = settings?.approvalMode || 'ask';
   const modeInfo = APPROVAL_MODES.find(item => item.id === mode) || APPROVAL_MODES[0];
   const ready = Boolean(root && hasKey && model);
+  const dirtyCount=tabs.filter(t=>t.content!==t.savedContent).length;
+  const git=useStudio(state=>state.git);
 
   useEffect(() => {
     if (!historyOpen && !modeOpen) return;
@@ -196,6 +201,7 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
     }
 
     const state = useStudio.getState();
+    if(dirtyCount && !(await askConfirm({title:'Some files have unsaved changes',message:'The agent reads files on disk, not unsaved editor buffers. Save your changes first, or continue using the last saved versions.',confirmLabel:'Use saved files'})))return;
     let chatId = state.activeChatId;
     let chat: ChatSession | undefined = state.chats.find(item => item.id === chatId) || state.chats[0];
     if (!chat) {
@@ -269,6 +275,7 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
         usage: result.usage,
         model
       }));
+      if (result.cancelled) state.updateMessage(chatId,assistantMessage.id,item=>({...item,steps:item.steps?.map(step=>step.status==='running'?{...step,status:'denied',summary:'Run stopped before completion'}:step)}));
       if (result.cancelled) log('Agent run stopped by the user', 'warning');
       else log(`Agent finished after ${result.steps} step${result.steps === 1 ? '' : 's'}`, 'success');
     } catch (error) {
@@ -279,7 +286,8 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
           (item.content ? item.content + '\n\n' : '') +
           '**The request failed.**\n\n' +
           message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
-        error: true
+        error: true,
+        steps: item.steps?.map(step=>step.status==='running'?{...step,status:'error',summary:'Run ended before completion'}:step)
       }));
       log('Agent request failed: ' + message, 'error');
       showToast({ kind: 'error', title: 'Agent request failed', message });
@@ -289,8 +297,10 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
         stopping: false,
         stream: null,
         activeRequest: null,
-        currentStep: null
+        currentStep: null,
+        approvals: []
       });
+      onRunFinished();
     }
   };
 
@@ -403,6 +413,7 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
               type="button"
               className={'mode-button tone-' + mode}
               onClick={() => setModeOpen(value => !value)}
+              disabled={busy}
               title="Change approval mode"
             >
               {mode === 'readonly' ? <Shield size={12} /> : <ShieldCheck size={12} />}
@@ -469,6 +480,10 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
               Describe an outcome. DARKI inspects the project, edits files with approval, runs checks and shows every
               tool step.
             </p>
+            <div className="chat-plan-first">
+              <button type="button" className="btn secondary" disabled={busy} onClick={()=>void (async()=>{await changeMode('readonly');if(useStudio.getState().settings?.approvalMode!=='readonly')return;selectSuggestion('Inspect this project and propose a prioritized plan. Do not modify files or run commands.');})()}><Shield size={13}/> Plan first</button>
+              <small>Inspect and explain first. No file writes in read-only mode.</small>
+            </div>
             <div className="chat-suggestions">
               {SUGGESTIONS.map(suggestion => (
                 <button type="button" key={suggestion} className="chat-suggestion" onClick={() => selectSuggestion(suggestion)}>
@@ -501,6 +516,7 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
               message={message}
               streaming={Boolean(stream && stream.messageId === message.id)}
               onApplyCode={onApplyCode}
+              onReviewChanges={git?.isRepo?onReviewChanges:undefined}
             />
           )
         )}
@@ -527,6 +543,7 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
           void send();
         }}
       >
+        {dirtyCount>0&&<div className="composer-disk-warning"><AlertTriangle size={13}/> {dirtyCount} unsaved file(s). Agent reads saved versions.</div>}
         <div className="composer-context">
           <span className="context-chip">
             <FileCode2 size={11} />
@@ -595,16 +612,20 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode }: Props) 
 function AssistantMessage({
   message,
   streaming,
-  onApplyCode
+  onApplyCode,
+  onReviewChanges
 }: {
   message: ChatItem;
   streaming: boolean;
   onApplyCode: (code: string, language: string) => void;
+  onReviewChanges?: () => void;
 }) {
   const [stepsOpen, setStepsOpen] = useState(true);
   const steps = message.steps || [];
   const running = steps.filter(step => step.status === 'running').length;
   const hasError = steps.some(step => step.status === 'error' || step.status === 'denied');
+  const changes = steps.filter(step => step.status==='ok' && ['write_file','edit_file','delete_file','rename_file','create_directory'].includes(step.name));
+  const commands = steps.filter(step => step.name==='run_command');
 
   return (
     <div className={'message assistant ' + (message.error ? 'has-error' : '')}>
@@ -658,6 +679,11 @@ function AssistantMessage({
           <div className="message-empty">No response text.</div>
         )}
 
+        {!streaming && steps.length>0 && <div className="run-receipt">
+          <span>{changes.length} edit action(s) · {commands.length ? commands.filter(c=>c.status==='ok').length+'/'+commands.length+' commands completed successfully' : 'No verification commands ran'}</span>
+          {hasError && <span className="run-receipt-warning">Some steps failed or were denied. Review before using the result.</span>}
+          {changes.length>0 && onReviewChanges && <button type="button" className="btn secondary tiny" onClick={onReviewChanges}><FileDiff size={13}/> Review working tree</button>}
+        </div>}
         {message.usage?.cost !== undefined && (
           <div className="message-usage">
             <span>

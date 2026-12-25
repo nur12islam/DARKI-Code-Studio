@@ -34,6 +34,10 @@ async function withTempProject(run: (root: string, outside: string) => Promise<v
 test('safeTarget blocks path traversal and absolute escapes', async () => {
   await withTempProject(async (root, outside) => {
     assert.equal(safeTarget(root, 'src/app.ts'), path.join(root, 'src', 'app.ts'));
+    assert.equal(safeTarget(root, 'src\\app.ts'), path.join(root, 'src', 'app.ts'));
+    assert.throws(() => safeTarget(root, path.join(root, 'src/app.ts')), /project-relative/);
+    assert.throws(() => safeTarget(root, 'C:secret.txt'), /project-relative/);
+    assert.throws(() => safeTarget(root, 'src/file.txt:secret'), /project-relative/);
     assert.throws(() => safeTarget(root, '../outside/secret.txt'), /escapes/i);
     assert.throws(() => safeTarget(root, '..\\..\\outside\\secret.txt'), /escapes/i);
     assert.throws(() => safeTarget(root, outside), /escapes/i);
@@ -115,4 +119,18 @@ test('scrubSecrets redacts raw, URL-encoded, basic-auth, and token-shaped string
   assert.equal(cleaned.includes(basic), false);
   assert.equal(cleaned.includes('AIzaSy'), false);
   assert.match(cleaned, /\[REDACTED\]/);
+});
+
+test('file operations cannot delete the workspace root or overwrite a rename destination', async () => {
+  await withTempProject(async root => {
+    await writeProjectFile(root,'first.txt','first');
+    await writeProjectFile(root,'second.txt','second');
+    await assert.rejects(() => deleteProjectItem(root,'.'), /project root/);
+    await assert.rejects(() => renameProjectItem(root,'.','subfolder'), /project root/);
+    await assert.rejects(() => renameProjectItem(root,'first.txt','second.txt'), /already exists/);
+    assert.equal(await readProjectFile(root,'first.txt'),'first');
+    assert.equal(await readProjectFile(root,'second.txt'),'second');
+    await assert.rejects(() => createProjectItem(root,'second.txt','file','overwrite'), /EEXIST/);
+    assert.equal(await readProjectFile(root,'second.txt'),'second');
+  });
 });

@@ -55,8 +55,12 @@ export function ApprovalModal() {
     if (!request || busy) return;
     setBusy(true);
     try {
-      await window.studio.respondApproval(request.id, approved);
+      const accepted = await window.studio.respondApproval(request.id, approved);
       removeApproval(request.id);
+      if(!accepted){
+        showToast({kind:'warning',title:'Approval expired or run was stopped',message:'No new action was authorized.'});
+        return;
+      }
       log((approved ? 'Allowed: ' : 'Denied: ') + request.title, approved ? 'success' : 'warning');
       showToast({
         kind: approved ? 'success' : 'warning',
@@ -154,7 +158,7 @@ export function ApprovalModal() {
             <X size={14} /> Deny
           </button>
           <button type="button" className="btn primary" onClick={() => void respond(true)} disabled={busy}>
-            {busy ? <span className="spinner" /> : <Check size={14} />} Allow action
+            {busy ? <span className="spinner" /> : <Check size={14} />} Allow once
           </button>
         </div>
 

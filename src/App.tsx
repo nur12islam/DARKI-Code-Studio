@@ -63,10 +63,6 @@ export default function App() {
   const newProjectOpen = useStudio(state => state.newProjectOpen);
   const patch = useStudio(state => state.patch);
   const setSettings = useStudio(state => state.setSettings);
-  const log = useStudio(state => state.log);
-  const showToast = useStudio(state => state.showToast);
-  const askConfirm = useStudio(state => state.askConfirm);
-  const askPrompt = useStudio(state => state.askPrompt);
 
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -183,7 +179,23 @@ export default function App() {
     [refreshGit, refreshSettings, loadModels]
   );
 
+  const canSwitchWorkspace = useCallback(async () => {
+    const state = useStudio.getState();
+    if (state.busy || state.terminalRunning) {
+      state.showToast({kind:'warning', title:'Finish or stop the active run before switching projects'});
+      return false;
+    }
+    const dirty = state.tabs.filter(isDirty).length;
+    if (dirty) return state.askConfirm({
+      title:'Switch projects with unsaved changes?',
+      message: dirty+' open file(s) have unsaved changes. Save them first, or explicitly discard them to switch.',
+      confirmLabel:'Discard and switch',danger:true
+    });
+    return true;
+  }, []);
+
   const openFolder = useCallback(async () => {
+    if (!(await canSwitchWorkspace())) return;
     try {
       const folder = await window.studio.openFolder();
       if (!folder) return;
@@ -196,10 +208,11 @@ export default function App() {
     } catch (error) {
       useStudio.getState().showToast({ kind: 'error', title: 'Could not open project', message: String(error) });
     }
-  }, [openWorkspace]);
+  }, [openWorkspace, canSwitchWorkspace]);
 
   const openRecent = useCallback(
     async (recent: string) => {
+      if (!(await canSwitchWorkspace())) return;
       try {
         const folder = await window.studio.openRecent(recent);
         await openWorkspace(folder);
@@ -208,7 +221,7 @@ export default function App() {
         void refreshSettings();
       }
     },
-    [openWorkspace, refreshSettings]
+    [openWorkspace, refreshSettings, canSwitchWorkspace]
   );
 
   const openFile = useCallback(async (path: string) => {
@@ -244,8 +257,20 @@ export default function App() {
       const tab = state.tabs.find(item => item.path === target);
       if (!tab) return;
       try {
+        const onDisk = await window.studio.readFile(target);
+        if (onDisk !== tab.savedContent) {
+          const allow = await state.askConfirm({
+            title:'This file changed on disk',
+            message:'A process or agent changed '+target+' after you opened it. Saving now replaces those newer changes. Cancel to review them, or explicitly overwrite.',
+            confirmLabel:'Overwrite newer contents',danger:true
+          });
+          if (!allow) return;
+          if ((await window.studio.readFile(target)) !== onDisk) throw new Error('The file changed again. Review the latest contents before saving.');
+        }
+        if (useStudio.getState().root !== state.root) return;
         await window.studio.writeFile(target, tab.content);
-        useStudio.getState().markTabSaved(target, tab.content);
+        const latest = useStudio.getState();
+        if (latest.root === state.root) latest.patch({tabs:latest.tabs.map(item=>item.path===target?{...item,savedContent:tab.content}:item)});
         useStudio.getState().log('Saved ' + target, 'success');
         void refreshGit();
       } catch (error) {
@@ -390,9 +415,14 @@ export default function App() {
           .map(async tab => {
             try {
               const content = await window.studio.readFile(tab.path);
-              useStudio.getState().markTabSaved(tab.path, content);
+              const latest=useStudio.getState();
+              const open=latest.tabs.find(item=>item.path===tab.path);
+              if(latest.root===state.root&&open&&!isDirty(open)&&open.savedContent===tab.savedContent)latest.markTabSaved(tab.path, content);
             } catch {
-              // The file may have been removed by the undo.
+              const latest=useStudio.getState();
+              const open=latest.tabs.find(item=>item.path===tab.path);
+              if(latest.root===state.root&&open&&!isDirty(open)&&!latest.files.some(f=>f.path===tab.path))latest.closeTab(tab.path);
+              // Keep unsaved editor content if the file was removed.
             }
           })
       );
@@ -414,6 +444,7 @@ export default function App() {
   }, [refreshGit]);
 
   const cloneRepository = useCallback(async () => {
+    if (!(await canSwitchWorkspace())) return;
     const url = await useStudio.getState().askPrompt({
       title: 'Clone a Git repository',
       message: 'Choose a destination folder after entering the repository URL.',
@@ -430,10 +461,29 @@ export default function App() {
     } catch (error) {
       useStudio.getState().showToast({ kind: 'error', title: 'Clone failed', message: String(error) });
     }
-  }, [openWorkspace]);
+  }, [openWorkspace, canSwitchWorkspace]);
 
   const refreshWorkspace = useCallback(async () => {
+    const state=useStudio.getState();
     await Promise.all([refreshFiles(), refreshGit(), refreshSettings()]);
+    if(!state.root)return;
+    let conflicts=0;
+    for(const tab of state.tabs){
+      try{
+        const onDisk=await window.studio.readFile(tab.path);
+        const latest=useStudio.getState();
+        if(latest.root!==state.root)return;
+        const current=latest.tabs.find(item=>item.path===tab.path);
+        if(!current)continue;
+        if(!isDirty(current) && current.savedContent===tab.savedContent)latest.markTabSaved(tab.path,onDisk);
+        else if(onDisk!==current.savedContent)conflicts++;
+      }catch{
+        // Files can be removed by agent edits. Preserve any unsaved editor buffer.
+        const latest=useStudio.getState(),current=latest.tabs.find(item=>item.path===tab.path);
+        if(latest.root===state.root&&current&&!isDirty(current)&&!latest.files.some(file=>file.path===tab.path))latest.closeTab(tab.path);
+      }
+    }
+    if(conflicts)useStudio.getState().showToast({kind:'warning',title:'Disk changes need review',message:conflicts+' unsaved editor buffer(s) were preserved.'});
   }, [refreshFiles, refreshGit, refreshSettings]);
 
   useEffect(() => {
@@ -681,7 +731,7 @@ export default function App() {
           />
         );
       case 'github':
-        return <GitHubPanel onOpenSettings={() => openSettings('github')} onOpenWorkspace={openWorkspace} onRefreshGit={refreshGit} />;
+        return <GitHubPanel onOpenSettings={() => openSettings('github')} onOpenWorkspace={openWorkspace} onRefreshGit={refreshGit} canSwitchWorkspace={canSwitchWorkspace} />;
       default:
         return (
           <ExplorerPanel
@@ -766,6 +816,8 @@ export default function App() {
                 <ChatPanel
                   onOpenFolder={() => void openFolder()}
                   onOpenSettings={() => openSettings()}
+                  onReviewChanges={() => void showDiff()}
+                  onRunFinished={() => void refreshWorkspace()}
                   onApplyCode={(code, language) => {
                     const extension = language || 'txt';
                     const fallback = activePath || `snippet.${extension}`;
@@ -806,6 +858,7 @@ export default function App() {
       <NewProjectModal
         open={newProjectOpen}
         onClose={() => patch({ newProjectOpen: false })}
+        canSwitchWorkspace={canSwitchWorkspace}
         onCreated={async (folder) => {
           await openWorkspace(folder);
           await refreshGit();

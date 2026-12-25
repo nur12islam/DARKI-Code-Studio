@@ -1,6 +1,6 @@
 # Code signing policy
 
-DARKI Code Studio is published by **DARKI (N.I)**. Windows releases are code signed through [SignPath.io](https://signpath.io) with a certificate provided free of charge by the [SignPath Foundation](https://signpath.org) to open-source projects.
+DARKI Code Studio is published by **DARKI (N.I)**. The release workflow is designed to sign Windows releases through [SignPath.io](https://signpath.io) with a certificate provided free of charge by the [SignPath Foundation](https://signpath.org) to open-source projects.
 
 Because the SignPath Foundation certificate is issued to the Foundation — not to this project or its maintainer — Windows shows **SignPath Foundation** as the signed publisher in UAC, SmartScreen and file properties. This is expected. The application metadata, installer company name, About screen and copyright identify DARKI (N.I) as the publisher; the Authenticode identity is the Foundation, which verifies that each signed binary was built from this repository by a GitHub Actions workflow.
 
@@ -26,7 +26,7 @@ Scope and limitations:
 - SignPath's GitHub connector verifies that the artifact was uploaded by the same workflow run before signing.
 - Two signing requests per release, each requiring approval: app executable, then installer.
 - The workflow verifies both returned files with `Get-AuthenticodeSignature` and fails if either signature is not `Valid`.
-- A release is published only after both signatures verify.
+- When signing is configured, both signatures must verify before release. Otherwise the build is labeled unsigned/unverified and published only as a prerelease; it must not replace a signed stable release.
 
 ## Team roles and access
 
@@ -57,7 +57,7 @@ If more maintainers join, this table and the SignPath roles are updated before a
    - Variable `SIGNPATH_INSTALLER_ARTIFACT_CONFIGURATION_SLUG` (`darki-installer`)
 6. Push a `v*` tag. The `Windows build` workflow signs both artifacts and publishes the signed installer. Signing steps are limited to tag builds so pull requests and branch builds stay unsigned and never require SignPath secrets.
 
-Until `SIGNPATH_PROJECT_SLUG` is set, releases remain unsigned and are blocked by Smart App Control in enforcement mode.
+Until signing is approved and configured, builds may be unsigned and blocked by Smart App Control. They are not published as stable releases by the improved workflow.
 
 ## Verify a download
 
@@ -70,8 +70,8 @@ Get-FileHash ".\DARKI Code Studio Setup <version>.exe" -Algorithm SHA256
 
 ## Smart App Control
 
-Windows 11 Smart App Control in enforcement mode blocks unsigned installers and executables. There is no per-app allow list. Signed releases are accepted because the certificate chains to a trusted CA. If you are running an unsigned local build, either use the web build (`npm run build && npx vite preview`) or turn Smart App Control off in Windows Security, understanding that this lowers protection for all apps.
+Windows 11 Smart App Control in enforcement mode blocks unsigned installers and executables. There is no per-app allow list. Signed releases are accepted because the certificate chains to a trusted CA. For unsigned builds, use the browser workspace or wait for a verified signed release; do not disable device-wide protection just to install this application.
 
 ## Attribution
 
-Free code signing is provided by [SignPath.io](https://signpath.io), with a certificate from the [SignPath Foundation](https://signpath.org).
+The intended free code-signing service is [SignPath.io](https://signpath.io), with a certificate from the [SignPath Foundation](https://signpath.org).

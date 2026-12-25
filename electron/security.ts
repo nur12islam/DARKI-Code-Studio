@@ -75,8 +75,15 @@ export function safeTarget(root: string, relative: string) {
   if (typeof relative !== 'string' || relative.includes('\0')) {
     throw new Error('Invalid project-relative path.');
   }
+  // Interpret both slash styles consistently on Windows and in cross-platform CI.
+  // Drive-relative paths, UNC paths and NTFS alternate streams are not project-relative files.
+  const portable = relative.replace(/\\/g, '/');
+  if (path.posix.isAbsolute(portable) || path.win32.isAbsolute(relative) ||
+      portable.split('/').some(part => part === '..') || portable.includes(':')) {
+    throw new Error('Path escapes the opened project folder or is not project-relative.');
+  }
   const base = path.resolve(root);
-  const target = path.resolve(base, relative || '.');
+  const target = path.resolve(base, portable || '.');
   if (!isInsideRoot(base, target)) {
     throw new Error('Path escapes the opened project folder.');
   }
@@ -226,15 +233,7 @@ export async function createProjectItem(
   }
   await fs.mkdir(path.dirname(target), { recursive: true });
   if (typeof content === 'string') {
-    if (!overwrite) {
-      try {
-        await fs.lstat(target);
-        throw new Error('A file already exists at ' + relative + '.');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-    }
-    await fs.writeFile(target, content, 'utf8');
+    await fs.writeFile(target, content, { encoding: 'utf8', flag: overwrite ? 'w' : 'wx' });
   } else {
     const handle = await fs.open(target, overwrite ? 'w' : 'wx');
     await handle.close();
@@ -245,6 +244,7 @@ export async function deleteProjectItem(root: string, relative: string) {
   assertProject(root);
   if (isGitInternalPath(relative)) throw new Error('Deleting items inside .git/ is blocked (' + relative + ').');
   const target = await assertSafePath(root, relative);
+  if (path.relative(root, target) === '') throw new Error('Refusing to delete the project root.');
   const stat = await fs.lstat(target);
   if (stat.isSymbolicLink()) throw new Error('Refusing to delete symbolic links.');
   if (stat.isDirectory()) await fs.rm(target, { recursive: true, force: false });
@@ -258,9 +258,21 @@ export async function renameProjectItem(root: string, from: string, to: string) 
   }
   const source = await assertSafePath(root, from);
   const target = await assertSafePath(root, to);
+  if (path.relative(root, source) === '' || path.relative(root, target) === '') throw new Error('Refusing to rename the project root.');
   if (!to || to.split(/[\\/]/).some(part => part === '..')) throw new Error('Invalid destination path.');
   const stat = await fs.lstat(source);
   if (stat.isSymbolicLink()) throw new Error('Refusing to rename symbolic links.');
+  if (source === target) return;
+  // Permit a case-only rename on Windows; otherwise an existing target may
+  // never be implicitly replaced by a rename.
+  if (!(process.platform === 'win32' && source.toLowerCase() === target.toLowerCase())) {
+    try {
+      await fs.lstat(target);
+      throw new Error('An item already exists at the destination.');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.rename(source, target);
 }
