@@ -85,7 +85,7 @@ export function WebWorkspace() {
         <article><Sparkles size={23}/><h2>Real agent on desktop</h2><p>Connect your provider, see tool activity and review code changes before applying them.</p></article>
         <article><ShieldCheck size={23}/><h2>Explicit control</h2><p>Browser edits stay in memory; downloading a file creates a copy instead of modifying the original.</p></article>
       </div>
-      <footer>Source is available on GitHub. Verify the signature and checksum of desktop releases before installing. <a href={repoUrl + "/blob/main/PRIVACY.md"} target="_blank" rel="noreferrer">Privacy</a> · <a href={repoUrl + "/blob/main/docs/CODE_SIGNING.md"} target="_blank" rel="noreferrer">Code signing policy</a></footer>
+      <footer>Source is available on GitHub. Verify the signature and checksum of desktop releases before installing. <a href={repoUrl + "/blob/111e77cefe122dad8787d464b2a8abbaebbc493b/PRIVACY.md"} target="_blank" rel="noreferrer">Privacy</a> · <a href={repoUrl + "/blob/111e77cefe122dad8787d464b2a8abbaebbc493b/docs/CODE_SIGNING.md"} target="_blank" rel="noreferrer">Code signing policy</a></footer>
     </main>:
     <main className="web-workspace">
       <aside className="web-explorer"><div className="web-side-title"><FolderOpen size={17}/><strong>{project}</strong><button className="web-icon" title="Switch folder" aria-label="Switch folder" onClick={()=>picker.current?.click()}><FolderOpen size={16}/></button></div>

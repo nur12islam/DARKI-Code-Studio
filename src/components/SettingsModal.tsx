@@ -1027,7 +1027,7 @@ export function SettingsModal({ onClose, appInfo, onRefreshModels, initialSectio
                     <button type="button" className="btn ghost" onClick={() => void openReadme()}>
                       <CircleHelp size={13} /> Documentation
                     </button>
-                    <button type="button" className="btn ghost" onClick={() => void window.studio.openExternal('https://github.com/nur12islam/DARKI-Code-Studio/blob/main/PRIVACY.md')}>Privacy policy</button>
+                    <button type="button" className="btn ghost" onClick={() => void window.studio.openExternal('https://github.com/nur12islam/DARKI-Code-Studio/blob/111e77cefe122dad8787d464b2a8abbaebbc493b/PRIVACY.md')}>Privacy policy</button>
                   </div>
                 </section>
               </>
