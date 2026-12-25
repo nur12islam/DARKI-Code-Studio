@@ -52,6 +52,22 @@ jobs:
       - name: Type-check, build and package Windows installer
         run: npm run dist
 
+      - name: Validate application metadata
+        id: app-metadata
+        shell: pwsh
+        run: |
+          $files = @(Get-Item 'release/win-unpacked/DARKI Code Studio.exe')
+          if ($files.Count -ne 1) { throw 'Expect exactly one application executable.' }
+          $v = $files[0].VersionInfo
+          $expected = node -p "require('./package.json').version.split('-')[0]"
+          if ($v.ProductName -ne 'DARKI Code Studio') { throw "Unexpected product: $($v.ProductName)" }
+          $prefix = '^' + [regex]::Escape($expected) + '(?:[.-]|$)'
+          if ($v.ProductVersion -notmatch $prefix -or $v.FileVersion -notmatch $prefix) {
+            throw "Unexpected version metadata: $($v.ProductVersion) / $($v.FileVersion)"
+          }
+          "product-version=$($v.ProductVersion)" >> $env:GITHUB_OUTPUT
+          "file-version=$($v.FileVersion)" >> $env:GITHUB_OUTPUT
+
       # ---------------------------------------------------------------------
       # Optional SignPath Foundation signing. Runs only after the repository
       # variables from docs/CODE_SIGNING.md are configured. Two passes:
@@ -89,6 +105,9 @@ jobs:
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           artifact-configuration-slug: ${{ vars.SIGNPATH_APP_ARTIFACT_CONFIGURATION_SLUG }}
           github-artifact-id: ${{ steps.signpath-app-upload.outputs.artifact-id }}
+          parameters: |
+            productVersion: "${{ steps.app-metadata.outputs.product-version }}"
+            fileVersion: "${{ steps.app-metadata.outputs.file-version }}"
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: ${{ runner.temp }}/darki-sign/app-signed
@@ -113,6 +132,22 @@ jobs:
           Copy-Item 'release/win-unpacked' $packaged -Recurse
           npx electron-builder --prepackaged $packaged --win nsis --publish never
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Validate installer metadata
+        id: installer-metadata
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path 'release/*.exe' -File)
+          if ($files.Count -ne 1) { throw 'Expect exactly one installer executable.' }
+          $v = $files[0].VersionInfo
+          $expected = node -p "require('./package.json').version.split('-')[0]"
+          if ($v.ProductName -ne 'DARKI Code Studio') { throw "Unexpected product: $($v.ProductName)" }
+          $prefix = '^' + [regex]::Escape($expected) + '(?:[.-]|$)'
+          if ($v.ProductVersion -notmatch $prefix -or $v.FileVersion -notmatch $prefix) {
+            throw "Unexpected version metadata: $($v.ProductVersion) / $($v.FileVersion)"
+          }
+          "product-version=$($v.ProductVersion)" >> $env:GITHUB_OUTPUT
+          "file-version=$($v.FileVersion)" >> $env:GITHUB_OUTPUT
 
       - name: Stage installer for signing
         if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_PROJECT_SLUG != '' && success()
@@ -144,6 +179,9 @@ jobs:
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIGURATION_SLUG }}
           github-artifact-id: ${{ steps.signpath-installer-upload.outputs.artifact-id }}
+          parameters: |
+            productVersion: "${{ steps.installer-metadata.outputs.product-version }}"
+            fileVersion: "${{ steps.installer-metadata.outputs.file-version }}"
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: ${{ runner.temp }}/darki-sign/installer-signed
@@ -189,6 +227,7 @@ jobs:
             $status,
             '',
             'Verify SHA-256 against SHA256SUMS.txt before installing.',
+            '[Code signing policy](https://github.com/nur12islam/DARKI-Code-Studio/blob/main/docs/CODE_SIGNING.md) · [Privacy policy](https://github.com/nur12islam/DARKI-Code-Studio/blob/main/PRIVACY.md)',
             "Source commit: $env:GITHUB_SHA"
           ) | Set-Content 'release/RELEASE_STATUS.md' -Encoding utf8NoBOM
       - uses: actions/upload-artifact@v4

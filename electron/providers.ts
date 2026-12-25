@@ -327,7 +327,7 @@ export async function streamChat(request: StreamChatRequest): Promise<StreamChat
     body.tools = request.tools;
     body.tool_choice = 'auto';
   }
-  if (!isGemini && request.autoFallback !== false && fallback.length) {
+  if (!isGemini && request.autoFallback === true && fallback.length) {
     body.models = [...new Set(fallback)];
   }
 

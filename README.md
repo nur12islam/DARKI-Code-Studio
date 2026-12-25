@@ -15,6 +15,7 @@ The browser workspace opens files you explicitly select and allows you to edit a
 ## What ships in v0.2
 
 - **Desktop shell** — secure Electron window: context isolation, no renderer Node, typed preload IPC bridge (`window.studio`).
+- **Task brief** — optional persistent goal, boundaries and acceptance checks per chat, included with each new AI request.
 - **Workspace** — open folder / recent projects / new project scaffolds (React + Vite, static site, Node script, blank), hierarchical explorer with create/rename/delete and live filtering, project-wide text search with jump-to-line.
 - **Editor** — Monaco with multi-tab editing, dirty markers, Ctrl+S save, breadcrumbs, current model and Ln/Col status, per-language theming.
 - **Agent chat** — streamed Gemini/OpenRouter responses, function/tool calls with visible timeline results (list/read/write/delete/command/git), multi-chat sessions per project persisted locally, token usage readout, code blocks with Copy and "Apply to file" (overwrite-aware) actions.
@@ -83,13 +84,19 @@ The NSIS installer is written to `release/` (assisted installer, lets you choose
 
 Pushing a `v*` tag (for example `git tag v0.2.1 && git push origin v0.2.1`) runs the `Windows build` workflow, which lints, tests, builds, packages the NSIS installer and publishes it to a GitHub Release.
 
-### Code signing
+### Code signing policy
 
 The release workflow supports signing through [SignPath.io](https://signpath.io) with a certificate from the [SignPath Foundation](https://signpath.org), once the project is approved and configured. The workflow signs the app executable first, rebuilds the installer around it, then signs the installer — a signed installer containing an unsigned executable would still be blocked.
 
 Windows shows **SignPath Foundation** as the Authenticode publisher because the Foundation owns the free open-source certificate. The app itself is published by **DARKI (N.I)**, which is used in the installer metadata, copyright and About screen.
 
 Signing is enabled for tagged builds once the repository settings in [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) are configured. The improved pipeline publishes a tagged build as stable only when the installer has a valid signature and the tag is not a prerelease. Every newly published installer includes an SHA-256 manifest and a signature-status file; older releases may not have these. Unsigned builds may be blocked and are for evaluation only.
+
+Privacy: Read the [privacy policy](PRIVACY.md) before connecting an external AI provider. The app sends request context to the selected provider. Optional model fallback is disabled by default.
+
+### Uninstall
+
+Use Windows Settings → Apps → Installed apps → DARKI Code Studio → Uninstall. Your source projects are stored separately. See the privacy policy for optional local-data cleanup.
 
 ### Smart App Control
 

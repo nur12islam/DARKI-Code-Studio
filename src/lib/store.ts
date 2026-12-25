@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { normalizeBrief, type TaskBrief } from './taskBrief';
 import type {
   ApprovalRequest,
   ChatRequest,
@@ -41,6 +42,7 @@ export type ChatSession = {
   createdAt: number;
   updatedAt: number;
   messages: ChatItem[];
+  taskBrief?: TaskBrief;
 };
 
 export type EditorTab = {
@@ -165,6 +167,7 @@ type StudioState = {
   appendMessage: (chatId: string, message: ChatItem) => void;
   updateMessage: (chatId: string, messageId: string, updater: (message: ChatItem) => ChatItem) => void;
   setChatTitle: (chatId: string, title: string) => void;
+  setTaskBrief: (chatId: string, brief: TaskBrief) => void;
 
   setStream: (stream: StudioState['stream']) => void;
   enqueueApproval: (request: ApprovalRequest) => void;
@@ -304,6 +307,7 @@ export const useStudio = create<StudioState>((set, get) => ({
       }
       return { chats, activeChatId };
     }),
+  setTaskBrief: (chatId, brief) => set(state => ({ chats: state.chats.map(chat => chat.id === chatId ? { ...chat, taskBrief: normalizeBrief(brief) } : chat) })),
   appendMessage: (chatId, message) =>
     set(state => ({
       chats: state.chats.map(chat =>

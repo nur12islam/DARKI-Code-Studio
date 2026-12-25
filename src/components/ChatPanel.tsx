@@ -23,6 +23,8 @@ import { useStudio, type AgentStep, type ChatItem, type ChatSession } from '../l
 import type { Provider, PublicSettings } from '../lib/types';
 import { buildSystemPrompt, formatTime, sortChats, titleFromPrompt, uid } from '../lib/utils';
 import { Markdown } from './Markdown';
+import { BRIEF_LIMIT, emptyBrief, withTaskBrief } from '../lib/taskBrief';
+import './taskBrief.css';
 
 type Props = {
   onOpenFolder: () => void;
@@ -90,6 +92,7 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode, onReviewC
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const shouldStick = useRef(true);
+  const sendLock = useRef(false);
 
   const activeChat = useMemo(
     () => chats.find(chat => chat.id === activeChatId) || chats[0] || null,
@@ -190,7 +193,7 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode, onReviewC
 
   const send = async () => {
     const prompt = input.trim();
-    if (!prompt || busy) return;
+    if (!prompt || busy || sendLock.current) return;
     if (!root) {
       onOpenFolder();
       return;
@@ -200,15 +203,24 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode, onReviewC
       return;
     }
 
+    const before = useStudio.getState();
+    sendLock.current = true;
+    try {
+      if(dirtyCount && !(await askConfirm({title:'Some files have unsaved changes',message:'The agent reads files on disk, not unsaved editor buffers. Save your changes first, or continue using the last saved versions.',confirmLabel:'Use saved files'})))return;
+    } finally { sendLock.current = false; }
     const state = useStudio.getState();
-    if(dirtyCount && !(await askConfirm({title:'Some files have unsaved changes',message:'The agent reads files on disk, not unsaved editor buffers. Save your changes first, or continue using the last saved versions.',confirmLabel:'Use saved files'})))return;
+    if(state.busy || state.root !== before.root || state.activeChatId !== before.activeChatId || state.settings !== before.settings) {
+      showToast({kind:'warning',title:'Workspace changed',message:'Check your current task and send again.'});
+      return;
+    }
     let chatId = state.activeChatId;
     let chat: ChatSession | undefined = state.chats.find(item => item.id === chatId) || state.chats[0];
     if (!chat) {
       chatId = state.createChat();
       chat = useStudio.getState().chats.find(item => item.id === chatId);
     }
-    if (!chat || !chatId) return;
+    if (!chat) return;
+    chatId = chat.id;
 
     const now = Date.now();
     const userMessage: ChatItem = { id: uid(), role: 'user', content: prompt, createdAt: now };
@@ -244,9 +256,9 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode, onReviewC
       requestId,
       provider,
       model,
-      messages: [system, ...history, { role: 'user' as const, content: prompt }],
+      messages: [system, ...history, { role: 'user' as const, content: withTaskBrief(prompt, chat.taskBrief) }],
       temperature: settings?.temperature ?? 0.2,
-      autoFallback: settings?.autoFallback ?? true,
+      autoFallback: settings?.autoFallback ?? false,
       fallbackModels: String(settings?.fallbackModels || '')
         .split(',')
         .map(item => item.trim())
@@ -556,6 +568,18 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode, onReviewC
           <span className="composer-spacer" />
           <span className="composer-model">{model || 'No model selected'}</span>
         </div>
+        {activeChat && <details className="task-brief" key={activeChat.id}>
+          <summary>Task brief <span>{Object.values(activeChat.taskBrief || emptyBrief).some(v => v.trim()) ? 'Included in each request' : 'Optional'}</span></summary>
+          <p>Keep your goal and limits visible. Saved locally with this chat; sent with your prompt.</p>
+          {([
+            ['goal', 'Goal', 'What should change?'],
+            ['boundaries', 'Keep unchanged', 'What must remain untouched?'],
+            ['checks', 'Done when', 'Which tests or outcomes prove success?']
+          ] as const).map(([key, label, placeholder]) => <label key={key}>{label}
+            <textarea rows={2} maxLength={BRIEF_LIMIT} disabled={busy} value={(activeChat.taskBrief || emptyBrief)[key]}
+              placeholder={placeholder} onChange={event => useStudio.getState().setTaskBrief(activeChat.id, { ...(useStudio.getState().chats.find(c => c.id === activeChat.id)?.taskBrief || emptyBrief), [key]: event.target.value })}/>
+          </label>)}
+        </details>}
         <div className="composer-input-row">
           <textarea
             ref={inputRef}
@@ -590,6 +614,7 @@ export function ChatPanel({ onOpenFolder, onOpenSettings, onApplyCode, onReviewC
             </button>
           )}
         </div>
+        <div className="composer-privacy">Prompts, relevant project context and tool results go to {provider === 'gemini' ? 'Google Gemini' : 'OpenRouter and the selected model provider'}{provider === 'openrouter' && settings?.autoFallback ? ' (fallback models enabled)' : ''}. Do not include secrets.</div>
         <div className="composer-foot">
           <span>
             <kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> newline
