@@ -10,7 +10,7 @@ v0.2 rebuilds the entire interface on a cohesive "Obsidian" design system: activ
 
 **[Download releases](https://github.com/nur12islam/DARKI-Code-Studio/releases)** · **[Open the browser workspace](https://cs.darki.online)** · **[Report a bug](https://github.com/nur12islam/DARKI-Code-Studio/issues/new/choose)**
 
-The browser workspace opens files you explicitly select and allows you to edit and download a local copy. The AI agent, Git, native filesystem writes and shell commands run in the Windows desktop application. This project is early-stage; verify a release's signature and test with a disposable project before opening important code.
+The browser workspace opens files you explicitly select and allows you to edit and download a local copy. The browser also supports OpenRouter AI explanations and reviewed single-file proposals, GitHub repository browsing and explicit reviewed commits on non-default branches. Native Git, autonomous tool execution, direct Gemini credentials, and shell commands remain in the desktop application. This project is early-stage; verify a release's signature and test with a disposable project before opening important code.
 
 ## What ships in v0.2
 
@@ -29,7 +29,7 @@ The browser workspace opens files you explicitly select and allows you to edit a
 
 ## Browser workspace
 
-Open https://cs.darki.online to choose a real local project folder. Browse and search supported text filenames, read or edit a selected file, and download an edited copy. Files stay in the browser session; no fake projects, simulated agent responses, provider keys or background uploads. The original files are not modified.
+Open https://cs.darki.online to choose a real local project folder. Browse and search supported text filenames, read or edit a selected file, and download an edited copy. Files stay in the browser unless you explicitly attach one to an AI request or commit to GitHub. OpenRouter authorization uses PKCE with short-lived user-controlled credentials held only in memory. A repository-scoped fine-grained GitHub token is optional for private reading and required for reviewed writes. No demo responses, hidden uploads, or automatic commits. The original files are not modified.
 
 The native desktop app is required for AI agents, Git, terminals and preview servers.
 
@@ -132,7 +132,7 @@ Keys are encrypted with the OS credential store and are never returned to the re
 
 ## Known limitations
 
-Early-stage software: preview console capture, full clone/pull conflict handling, undo history across restarts and full Electron E2E tests are still open. The browser workspace cannot access AI providers or run native commands.
+Early-stage software: preview console capture, full clone/pull conflict handling, undo history across restarts and full Electron E2E tests are still open. The browser workspace uses OpenRouter for explicitly requested AI coding and GitHub API for repository operations; it cannot execute native commands or run the desktop agent loop.
 
 ## License
 
