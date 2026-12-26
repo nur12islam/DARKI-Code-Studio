@@ -1,6 +1,6 @@
 # Code signing policy
 
-DARKI Code Studio is published by **DARKI (N.I)**. The project has not yet been accepted by SignPath Foundation. The release workflow is designed to sign Windows releases through [SignPath.io](https://signpath.io) with a certificate provided free of charge by the [SignPath Foundation](https://signpath.org) to open-source projects.
+DARKI Code Studio is published by **DARKI (N.I)**. The project does not currently have a SignPath Foundation certificate. Signing support is preparatory, not evidence of approval. The release workflow is designed to sign Windows releases through [SignPath.io](https://signpath.io) with a certificate provided free of charge by the [SignPath Foundation](https://signpath.org) to open-source projects.
 
 Because the SignPath Foundation certificate is issued to the Foundation — not to this project or its maintainer — a future validly signed file will show **SignPath Foundation** as the signed publisher in UAC, SmartScreen and file properties. This is expected. The application metadata, installer company name, About screen and copyright identify DARKI (N.I) as the publisher; the Authenticode identity is the Foundation, which verifies that each signed binary was built from this repository by a GitHub Actions workflow.
 

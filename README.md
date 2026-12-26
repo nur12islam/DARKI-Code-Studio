@@ -8,11 +8,15 @@ v0.2 rebuilds the entire interface on a cohesive "Obsidian" design system: activ
 
 ![DARKI Code Studio](docs/screenshots/demo.png)
 
-**[Download releases](https://github.com/nur12islam/DARKI-Code-Studio/releases)** · **[Open the browser workspace](https://cs.darki.online)** · **[Report a bug](https://github.com/nur12islam/DARKI-Code-Studio/issues/new/choose)**
+**[Download releases](https://github.com/nur12islam/DARKI-Code-Studio/releases)** · **[Try the current browser beta](https://275502cc.darki-code-studio.pages.dev/)** · **[Report a bug](https://github.com/nur12islam/DARKI-Code-Studio/issues/new/choose)**
+
+**Release status:** The current published Windows release is [v0.2.0](https://github.com/nur12islam/DARKI-Code-Studio/releases/tag/v0.2.0). The new features below are in [draft PR #1](https://github.com/nur12islam/DARKI-Code-Studio/pull/1), not a stable release. The browser beta is separate from the production domain. The Foundation has not issued a certificate. Do not disable Windows protections to install unsigned builds.
+
+**Try it without installing:** [Beta test guide and feedback checklist](docs/BETA_TESTING.md). A real task is more useful than a star.
 
 The browser workspace opens files you explicitly select and allows you to edit and download a local copy. The browser also supports OpenRouter AI explanations and reviewed single-file proposals, GitHub repository browsing and explicit reviewed commits on non-default branches. Native Git, autonomous tool execution, direct Gemini credentials, and shell commands remain in the desktop application. This project is early-stage; verify a release's signature and test with a disposable project before opening important code.
 
-## What ships in v0.2
+## Development branch capabilities
 
 - **Desktop shell** — secure Electron window: context isolation, no renderer Node, typed preload IPC bridge (`window.studio`).
 - **Task brief** — optional persistent goal, boundaries and acceptance checks per chat, included with each new AI request.
@@ -29,9 +33,9 @@ The browser workspace opens files you explicitly select and allows you to edit a
 
 ## Browser workspace
 
-Open https://cs.darki.online to choose a real local project folder. Browse and search supported text filenames, read or edit a selected file, and download an edited copy. Files stay in the browser unless you explicitly attach one to an AI request or commit to GitHub. OpenRouter authorization uses PKCE with short-lived user-controlled credentials held only in memory. A repository-scoped fine-grained GitHub token is optional for private reading and required for reviewed writes. No demo responses, hidden uploads, or automatic commits. The original files are not modified.
+Open the [current browser beta](https://275502cc.darki-code-studio.pages.dev/) to choose a real local project folder. The production site at https://cs.darki.online still serves its previous deployment. Browse and search supported text filenames, read or edit a selected file, and download an edited copy. Files stay in the browser unless you explicitly attach one to an AI request or commit to GitHub. OpenRouter authorization uses PKCE with short-lived user-controlled credentials held only in memory. A repository-scoped fine-grained GitHub token is optional for private reading and required for reviewed writes. No demo responses, hidden uploads, or automatic commits. The original files are not modified.
 
-The native desktop app is required for AI agents, Git, terminals and preview servers.
+The native desktop app is required for multi-step tool-using AI agents, native Git, terminals and preview servers.
 
 Build the lightweight browser workspace with npm run build:web, then npx vite preview.
 
@@ -88,7 +92,7 @@ Pushing a `v*` tag (for example `git tag v0.2.1 && git push origin v0.2.1`) runs
 
 The release workflow supports signing through [SignPath.io](https://signpath.io) with a certificate from the [SignPath Foundation](https://signpath.org), once the project is approved and configured. The workflow signs the app executable first, rebuilds the installer around it, then signs the installer — a signed installer containing an unsigned executable would still be blocked.
 
-Windows shows **SignPath Foundation** as the Authenticode publisher because the Foundation owns the free open-source certificate. The app itself is published by **DARKI (N.I)**, which is used in the installer metadata, copyright and About screen.
+If approved and correctly signed in the future, Windows will show **SignPath Foundation** as the Authenticode publisher because the Foundation owns the free open-source certificate. The app itself is published by **DARKI (N.I)**, which is used in the installer metadata, copyright and About screen.
 
 Signing is enabled for tagged builds once the repository settings in [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) are configured. The improved pipeline publishes a tagged build as stable only when the installer has a valid signature and the tag is not a prerelease. Every newly published installer includes an SHA-256 manifest and a signature-status file; older releases may not have these. Unsigned builds may be blocked and are for evaluation only.
 
