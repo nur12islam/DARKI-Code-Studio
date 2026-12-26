@@ -37,6 +37,6 @@ Before opening a pull request:
 
 ## Start here
 
-The [browser beta](https://275502cc.darki-code-studio.pages.dev/) can open files selected by the user, connect to OpenRouter for explicit single-file proposals, browse GitHub and commit reviewed changes to a non-default branch. Native Git, direct local filesystem writes, multi-step tool execution and terminals remain desktop-only. Use disposable files and repository branches; never paste credentials into an issue. See [beta testing](docs/BETA_TESTING.md) for reproducible tasks and feedback.
+The [browser beta](https://dot-release-and-workspace-re.darki-code-studio.pages.dev/) can open files selected by the user, connect to OpenRouter for explicit single-file proposals, browse GitHub and commit reviewed changes to a non-default branch. Native Git, direct local filesystem writes, multi-step tool execution and terminals remain desktop-only. Use disposable files and repository branches; never paste credentials into an issue. See [beta testing](docs/BETA_TESTING.md) for reproducible tasks and feedback.
 
 You can help by reporting a reproducible bug or testing the latest release; contributions are welcome even if you have never contributed to open source. Check the [changelog](CHANGELOG.md) and [security policy](SECURITY.md). The code is MIT-licensed.

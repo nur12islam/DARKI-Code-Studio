@@ -30,3 +30,18 @@ test('AI sends only explicitly supplied context and returns proposed changes, ne
  assert.match(JSON.stringify(body),/src\/a.ts/);
  assert.deepEqual(parseProposal('Unstructured answer'),{summary:'Unstructured answer',replacement:null});
 });
+
+test('GitHub rate limit respects reset and blocks repeated requests without retrying',async()=>{
+ let calls=0;const mock:typeof fetch=async()=>{calls++;return new Response(JSON.stringify({message:'API rate limit exceeded'}),{status:403,headers:{'x-ratelimit-remaining':'0','x-ratelimit-reset':String(Math.ceil(Date.now()/1000)+120)}});};
+ await assert.rejects(()=>openRepo('demo/code','','',mock),/rate limit reached.*Retry in about [23] minutes/);
+ await assert.rejects(()=>openRepo('demo/code','','',mock),/rate limit reached/);
+ assert.equal(calls,1);
+});
+test('GitHub distinguishes permission denial and secondary rate limits without exposing response body',async()=>{
+ const declined:typeof fetch=async()=>new Response(JSON.stringify({message:'Forbidden private detail'}),{status:403});
+ await assert.rejects(()=>openRepo('demo/code','','scoped',declined),e=>e instanceof Error&&e.message.includes('denied access (403)')&&!e.message.includes('private detail'));
+ const secondary:typeof fetch=async()=>new Response(JSON.stringify({message:'secondary rate limit'}),{status:429,headers:{'retry-after':'90'}});
+ await assert.rejects(()=>openRepo('demo/code','','',secondary),/rate limit reached.*Retry in about 2 minutes/);
+ const badToken:typeof fetch=async()=>new Response('',{status:401});
+ await assert.rejects(()=>openRepo('demo/code','','bad',badToken),/rejected the token/);
+});

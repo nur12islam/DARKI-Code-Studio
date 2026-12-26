@@ -2,14 +2,14 @@
 
 DARKI Code Studio is an early-stage open-source coding workspace focused on understandable, reviewed changes. This is an invitation to test real workflows, not a request for stars or endorsements.
 
-**[Open the browser beta](https://275502cc.darki-code-studio.pages.dev/)** (commit [a3fc6cd](https://github.com/nur12islam/DARKI-Code-Studio/commit/a3fc6cda7577710c248d1a6d72a642d4660b114e)). No install required. The production site and published Windows v0.2.0 installer are separate; the beta is not a stable release.
+**[Open the browser beta](https://dot-release-and-workspace-re.darki-code-studio.pages.dev/)** (see [draft PR #1](https://github.com/nur12islam/DARKI-Code-Studio/pull/1) for the deployed commit and test evidence). No install required. The production site and published Windows v0.2.0 installer are separate; the beta is not a stable release.
 
 ## 1. Five-minute browser test (no account or key)
 
 - Open the beta on your phone or desktop. Does Explorer / Editor / AI Coding / GitHub navigation make sense?
 - Choose Files and open a disposable .txt or .js file. Edit one line, download a copy, and verify the original is unchanged.
 - In GitHub, enter `nur12islam/DARKI-Code-Studio` with the Branch and token fields empty. Open README.md or package.json. Confirm the default branch is read-only.
-- Report any confusing or inaccessible interface, slow interaction, or unexpected error.
+- If GitHub reports a request limit, wait until the indicated time; local editing still works. Do not repeatedly retry or change accounts just to bypass a limit. Report any confusing or inaccessible interface, slow interaction, or unexpected error.
 
 ## 2. A real AI proposal (optional)
 

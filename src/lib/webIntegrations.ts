@@ -18,11 +18,43 @@ export function parseRepo(input:string) {
   return {owner:parts[0],name:parts[1]};
 }
 const api='https://api.github.com';
+// GitHub distinguishes primary and secondary limits from permission denials.
+const retryDeadlines=new WeakMap<typeof fetch,number>();
+function rateLimitMessage(until:number,now=Date.now()){
+  const minutes=Math.max(1,Math.ceil((until-now)/60_000));
+  return 'GitHub rate limit reached (local workspace still available). Retry in about '+minutes+' minute'+(minutes===1?'':'s')+'. Verify any uncertain commit on GitHub before retrying.';
+}
+async function githubError(res:Response,request:typeof fetch){
+  if(res.status===401)return Error('GitHub rejected the token. Disconnect, then use a valid repository-scoped token, or open a public repository without one.');
+  if(res.status===403||res.status===429){
+    const now=Date.now();
+    const remaining=res.headers.get('x-ratelimit-remaining');
+    const reset=res.headers.get('x-ratelimit-reset');
+    const retry=res.headers.get('retry-after');
+    let rateMessage=false;
+    try{const body=await res.json() as {message?:unknown};rateMessage=typeof body.message==='string'&&/rate limit|abuse detection/i.test(body.message);}catch{/* do not expose untrusted error bodies */}
+    if(res.status===429||remaining==='0'||retry!==null||rateMessage){
+      const resetAt=remaining==='0'&&reset!==null?Number(reset)*1000:0;
+      const retryAt=retry!==null&&/^\d+$/.test(retry)?now+Number(retry)*1000:0;
+      const notifiedUntil=Math.max(Number.isFinite(resetAt)?resetAt:0,Number.isFinite(retryAt)?retryAt:0);
+      const until=notifiedUntil>now?notifiedUntil:now+60_000;
+      retryDeadlines.set(request,until);
+      return Error(rateLimitMessage(until,now));
+    }
+    return Error('GitHub denied access (403). Check repository access and token permissions. If reading publicly without a token, wait before retrying; GitHub may be rate limiting. You can keep editing local files.');
+  }
+  if(res.status===409)return Error('GitHub file changed (409); reopen it before retrying.');
+  if(res.status===404)return Error('GitHub repository, branch or file not accessible (404). Check the name, branch and access permissions.');
+  return Error('GitHub returned '+res.status+'. Check GitHub and retry only when appropriate.');
+}
+
 const repoPath=(r:Pick<Repo,'owner'|'name'>)=>'/repos/'+encodeURIComponent(r.owner)+'/'+encodeURIComponent(r.name);
 const encodedPath=(path:string)=>{if(!safeDisplayPath(path))throw Error('File is outside the supported safe text-file scope.');return path.split('/').map(encodeURIComponent).join('/');};
 async function github<T>(path:string,token:string,init:RequestInit={},request:typeof fetch=fetch):Promise<T>{
+  const blockedUntil=retryDeadlines.get(request)||0;
+  if(blockedUntil>Date.now())throw Error(rateLimitMessage(blockedUntil));
   const res=await request(api+path,{...init,redirect:'error',credentials:'omit',headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(token?{Authorization:'Bearer '+token}:{}),...(init.body?{'Content-Type':'application/json'}:{})}});
-  if(!res.ok)throw Error('GitHub returned '+res.status+(res.status===409?' — file changed; reopen before retrying.':res.status===403?' — check permissions/rate limit.':res.status===404?' — repository, branch or file not accessible.':''));
+  if(!res.ok)throw await githubError(res,request);
   return await res.json() as T;
 }
 export async function openRepo(input:string,branch:string,token:string,request:typeof fetch=fetch){

@@ -8,7 +8,7 @@ v0.2 rebuilds the entire interface on a cohesive "Obsidian" design system: activ
 
 ![DARKI Code Studio](docs/screenshots/demo.png)
 
-**[Download releases](https://github.com/nur12islam/DARKI-Code-Studio/releases)** · **[Try the current browser beta](https://275502cc.darki-code-studio.pages.dev/)** · **[Report a bug](https://github.com/nur12islam/DARKI-Code-Studio/issues/new/choose)**
+**[Download releases](https://github.com/nur12islam/DARKI-Code-Studio/releases)** · **[Try the current browser beta](https://dot-release-and-workspace-re.darki-code-studio.pages.dev/)** · **[Report a bug](https://github.com/nur12islam/DARKI-Code-Studio/issues/new/choose)**
 
 **Release status:** The current published Windows release is [v0.2.0](https://github.com/nur12islam/DARKI-Code-Studio/releases/tag/v0.2.0). The new features below are in [draft PR #1](https://github.com/nur12islam/DARKI-Code-Studio/pull/1), not a stable release. The browser beta is separate from the production domain. The Foundation has not issued a certificate. Do not disable Windows protections to install unsigned builds.
 
@@ -33,7 +33,7 @@ The browser workspace opens files you explicitly select and allows you to edit a
 
 ## Browser workspace
 
-Open the [current browser beta](https://275502cc.darki-code-studio.pages.dev/) to choose a real local project folder. The production site at https://cs.darki.online still serves its previous deployment. Browse and search supported text filenames, read or edit a selected file, and download an edited copy. Files stay in the browser unless you explicitly attach one to an AI request or commit to GitHub. OpenRouter authorization uses PKCE with short-lived user-controlled credentials held only in memory. A repository-scoped fine-grained GitHub token is optional for private reading and required for reviewed writes. No demo responses, hidden uploads, or automatic commits. The original files are not modified.
+Open the [current browser beta](https://dot-release-and-workspace-re.darki-code-studio.pages.dev/) to choose a real local project folder. The production site at https://cs.darki.online still serves its previous deployment. Browse and search supported text filenames, read or edit a selected file, and download an edited copy. Files stay in the browser unless you explicitly attach one to an AI request or commit to GitHub. OpenRouter authorization uses PKCE with short-lived user-controlled credentials held only in memory. A repository-scoped fine-grained GitHub token is optional for private reading and required for reviewed writes. No demo responses, hidden uploads, or automatic commits. The original files are not modified.
 
 The native desktop app is required for multi-step tool-using AI agents, native Git, terminals and preview servers.
 
