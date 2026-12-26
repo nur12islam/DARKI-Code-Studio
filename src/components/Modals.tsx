@@ -41,24 +41,26 @@ const TEMPLATES: Array<{
 export function NewProjectModal({
   open,
   onClose,
-  onCreated
+  onCreated,
+  canSwitchWorkspace
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (root: string) => Promise<void>;
+  canSwitchWorkspace: () => Promise<boolean>;
 }) {
   const settings = useStudio(state => state.settings);
   const showToast = useStudio(state => state.showToast);
   const [name, setName] = useState('');
   const [parent, setParent] = useState('');
-  const [template, setTemplate] = useState<Template>('react');
+  const [template, setTemplate] = useState<Template>('blank');
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setName('');
-    setTemplate('react');
+    setTemplate('blank');
     setParent(settings?.lastProjectRoot ? dirName(settings.lastProjectRoot) : '');
     window.setTimeout(() => nameRef.current?.focus(), 60);
   }, [open, settings?.lastProjectRoot]);
@@ -79,7 +81,7 @@ export function NewProjectModal({
   };
 
   const create = async () => {
-    if (!canCreate) return;
+    if (!canCreate || !(await canSwitchWorkspace())) return;
     setBusy(true);
     try {
       const root = await window.studio.createProject(parent.trim(), name.trim(), template);
@@ -103,7 +105,7 @@ export function NewProjectModal({
             className={'text-input ' + (badName ? 'invalid' : '')}
             value={name}
             onChange={event => setName(event.target.value)}
-            placeholder="aurora-studio"
+            placeholder="Enter a project name"
             onKeyDown={event => {
               if (event.key === 'Enter') void create();
             }}

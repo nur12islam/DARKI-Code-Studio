@@ -25,11 +25,12 @@ type Props = {
   onOpenSettings: () => void;
   onOpenWorkspace: (root: string) => Promise<void>;
   onRefreshGit: () => Promise<void>;
+  canSwitchWorkspace: () => Promise<boolean>;
 };
 
 type PullRequest = { number: number; title: string; state: string; html_url: string; user?: { login?: string } };
 
-export function GitHubPanel({ onOpenSettings, onOpenWorkspace, onRefreshGit }: Props) {
+export function GitHubPanel({ onOpenSettings, onOpenWorkspace, onRefreshGit, canSwitchWorkspace }: Props) {
   const root = useStudio(state => state.root);
   const git = useStudio(state => state.git);
   const settings = useStudio(state => state.settings);
@@ -191,6 +192,7 @@ export function GitHubPanel({ onOpenSettings, onOpenWorkspace, onRefreshGit }: P
   const clone = async (repo: GithubRepo) => {
     setCloning(repo.fullName);
     try {
+      if (!(await canSwitchWorkspace())) return;
       const folder = await window.studio.cloneProject(repo.cloneUrl);
       if (folder) {
         await onOpenWorkspace(folder);

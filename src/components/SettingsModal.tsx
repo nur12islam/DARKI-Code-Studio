@@ -280,7 +280,7 @@ export function SettingsModal({ onClose, appInfo, onRefreshModels, initialSectio
     if (!ok) return;
     setTemperature(0.2);
     setFallbackDraft('openrouter/free');
-    await savePatch({ approvalMode: 'ask', temperature: 0.2, fallbackModels: 'openrouter/free', autoFallback: true }, 'Agent defaults restored');
+    await savePatch({ approvalMode: 'ask', temperature: 0.2, fallbackModels: 'openrouter/free', autoFallback: false }, 'Agent defaults restored');
   };
 
   const providerKeyState = activeProvider === 'gemini' ? settings.hasGeminiKey : settings.hasOpenRouterKey;
@@ -1027,6 +1027,7 @@ export function SettingsModal({ onClose, appInfo, onRefreshModels, initialSectio
                     <button type="button" className="btn ghost" onClick={() => void openReadme()}>
                       <CircleHelp size={13} /> Documentation
                     </button>
+                    <button type="button" className="btn ghost" onClick={() => void window.studio.openExternal('https://github.com/nur12islam/DARKI-Code-Studio/blob/111e77cefe122dad8787d464b2a8abbaebbc493b/PRIVACY.md')}>Privacy policy</button>
                   </div>
                 </section>
               </>

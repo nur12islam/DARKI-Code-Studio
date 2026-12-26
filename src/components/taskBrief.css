@@ -1,0 +1,7 @@
+/* Keep task scope visible without taking room from the chat. */
+.task-brief { padding: 5px 6px; margin-bottom: 5px; border: 1px solid var(--line); border-radius: 6px; max-height: 32vh; overflow-y: auto; color: var(--text); font-size: 11px; }
+.task-brief summary { cursor: pointer; font-weight: 600; }
+.task-brief summary span { font-weight: 400; float: right; color: var(--text-mute); font-size: 10px; }
+.task-brief p, .composer-privacy { font-size: 10px; line-height: 1.45; color: var(--text-mute); margin: 4px 0; }
+.task-brief label { display: block; margin-top: 7px; }
+.task-brief textarea { display: block; width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: 4px; resize: vertical; font-size: 11px; }

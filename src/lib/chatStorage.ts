@@ -1,5 +1,6 @@
 import type { ChatSession } from './store';
 import { newChat } from './store';
+import { normalizeBrief } from './taskBrief';
 
 const VERSION = 1;
 const prefix = 'darki.chats.';
@@ -18,6 +19,7 @@ export function loadChats(root: string): ChatSession[] {
       .filter(chat => chat && typeof chat.id === 'string' && Array.isArray(chat.messages))
       .map(chat => ({
         ...chat,
+        taskBrief: normalizeBrief(chat.taskBrief),
         title: chat.title || 'New chat',
         createdAt: chat.createdAt || Date.now(),
         updatedAt: chat.updatedAt || Date.now(),

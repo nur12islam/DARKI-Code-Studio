@@ -78,6 +78,7 @@ function requireActiveRoot(): string {
 function setActiveRoot(nextRoot: string | null) {
   const resolved = nextRoot ? path.resolve(nextRoot) : null;
   if (activeProjectRoot && resolved !== activeProjectRoot) {
+    if (chatControllers.size || runningCommands.size) throw new Error('Finish or stop the current agent or terminal command before switching projects.');
     stopStaticServer();
     stopDevServer();
   }
@@ -390,8 +391,7 @@ async function registerIpc() {
       if (!request?.requestId) throw new Error('Missing request id.');
       const root = requireActiveRoot();
       if (!Array.isArray(request.messages) || !request.messages.length) throw new Error('Message history is empty.');
-      const previous = chatControllers.get(request.requestId);
-      if (previous) previous.abort();
+      if (chatControllers.size) throw new Error('Only one agent request can run at a time. Stop it before starting another.');
       const controller = new AbortController();
       chatControllers.set(request.requestId, controller);
 
@@ -438,7 +438,8 @@ async function registerIpc() {
     const controller = chatControllers.get(requestId);
     if (!controller) return false;
     controller.abort();
-    chatControllers.delete(requestId);
+    // The active run stays registered until finally; deny outstanding approvals.
+    for (const resolve of [...pendingApprovals.values()]) resolve(false);
     return true;
   });
 
@@ -514,7 +515,7 @@ async function registerIpc() {
   });
   ipcMain.handle(
     'project:create',
-    async (_event, parent: string, name: string, template: Template = 'react') => {
+    async (_event, parent: string, name: string, template: Template = 'blank') => {
       assertProject(parent);
       const resolvedParent = path.resolve(parent);
       const normalizedParent = normalizeWorkspacePath(resolvedParent);
@@ -541,7 +542,7 @@ async function registerIpc() {
       }
       await fs.mkdir(target, { recursive: false });
       const files = scaffold(
-        template === 'static' || template === 'node' || template === 'blank' ? template : 'react',
+        template === 'static' || template === 'node' || template === 'react' ? template : 'blank',
         clean
       );
       for (const [relative, content] of Object.entries(files)) {

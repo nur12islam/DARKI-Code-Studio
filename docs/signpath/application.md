@@ -16,8 +16,9 @@ by the maintainer.
 | Maintainer Type | **Individual maintainer(s)** |
 | Company Name | *(leave blank — not a registered company)* |
 
-The releases page now states that Windows releases are code signed through
-SignPath.io with a SignPath Foundation certificate.
+The project has a public v0.2.0 Windows release. SignPath integration is
+prepared, but the project has not yet been accepted and no SignPath-signed
+installer has been published.
 
 ## Tagline
 
@@ -41,11 +42,11 @@ project, so it does not yet have press coverage or large download numbers. The
 trust case is transparency and reproducible builds:
 
 - Complete MIT-licensed source and history: <https://github.com/nur12islam/DARKI-Code-Studio>
-- Every Windows binary is built from that source by GitHub Actions (lint, unit
-  tests, production build, packaging): <https://github.com/nur12islam/DARKI-Code-Studio/actions>
-- Releases with SHA-256 digests: <https://github.com/nur12islam/DARKI-Code-Studio/releases>
+- The current draft release pipeline runs lint, unit tests, production build
+  and Windows packaging in GitHub Actions: <https://github.com/nur12islam/DARKI-Code-Studio/actions>
+- Public release downloads (new CI artifacts include SHA-256 manifests): <https://github.com/nur12islam/DARKI-Code-Studio/releases>
 - Security model and code-signing policy: <https://github.com/nur12islam/DARKI-Code-Studio/blob/main/docs/CODE_SIGNING.md>
-- Live browser demo of the same UI: <https://cs.darki.online>
+- Project homepage (the improved browser workspace is in a draft pull request): <https://cs.darki.online>
 
 ## Maintainer type
 
@@ -65,8 +66,7 @@ details:
 
 Exact source (optional field):
 
-> Recommended by the OpenCode AI coding assistant while researching code-signing
-> options for a Windows app blocked by Smart App Control.
+> AI coding assistant research into open-source Windows code signing.
 
 ## Consent checkboxes
 

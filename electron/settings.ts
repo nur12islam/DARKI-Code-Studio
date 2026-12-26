@@ -248,7 +248,7 @@ export function publicSettings(): PublicSettings {
       settings.approvalMode === 'edits' || settings.approvalMode === 'readonly'
         ? settings.approvalMode
         : 'ask',
-    autoFallback: settings.autoFallback !== 'false',
+    autoFallback: settings.autoFallback === 'true',
     fallbackModels: settings.fallbackModels || 'openrouter/free',
     editorFontSize: clampNumber(settings.editorFontSize, 11, 22, 14),
     editorWordWrap: settings.editorWordWrap !== 'false',

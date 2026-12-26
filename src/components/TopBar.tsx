@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Command,
   Folder,
+  FolderPlus,
   GitBranch,
   Github,
   PanelBottom,
@@ -17,7 +18,7 @@ import {
   Zap
 } from 'lucide-react';
 import { useStudio } from '../lib/store';
-import { baseName, projectName } from '../lib/utils';
+import { projectName } from '../lib/utils';
 
 type Props = {
   onOpenFolder: () => void;
@@ -119,6 +120,7 @@ export function TopBar({
           <span>{root ? projectName(root) : 'Open a project'}</span>
           <ChevronDown size={12} />
         </button>
+        <button type="button" className="btn icon-only soft" title="New project" aria-label="New project" onClick={onNewProject} disabled={busy}><FolderPlus size={14}/></button>
         {root && git?.isRepo && (
           <button
             type="button"

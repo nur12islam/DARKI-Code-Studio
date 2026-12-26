@@ -7431,3 +7431,19 @@ input[type='checkbox'] {
     scroll-behavior: auto !important;
   }
 }
+
+/* Guided first run and traceable agent outcomes. */
+.welcome-setup{display:grid;gap:7px;margin:18px 0 20px;text-align:left}
+.welcome-setup>div{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid #26364d;background:#101927;border-radius:9px;min-width:0}
+.welcome-setup>div>div{flex:1;min-width:0}
+.welcome-setup b{display:block;font-size:12px;color:#e6eefb;font-weight:650}
+.welcome-setup small{display:block;font-size:11px;color:#9aacc4;margin-top:3px;line-height:1.45;overflow-wrap:anywhere}
+.setup-number,.setup-complete{width:26px;height:26px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700}
+.setup-number{background:#1a2a3c;color:#8fa8c5}
+.setup-complete{background:#10362e;color:#5ee5b5}
+.chat-plan-first{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chat-plan-first small{font-size:11px;color:#9aacc4;line-height:1.4}
+.composer-disk-warning{display:flex;align-items:center;gap:6px;font-size:11px;color:#fbbf24;padding:7px 3px}
+.run-receipt{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:9px 10px;border:1px solid #28384c;background:#0e1724;border-radius:7px;margin-top:10px;font-size:11px;color:#9fb5d0}
+.run-receipt-warning{color:#fbbf24;flex-basis:100%}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #67e8f9;outline-offset:2px}
